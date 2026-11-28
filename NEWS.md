@@ -23,6 +23,10 @@
   250 ms debounce of muiMaterial text fields can no longer lose the last
   keystrokes (or a password-manager autofill).
 
+* The error outputs `sm_login_error` and `sm_twofa_error` are no longer
+  suspended while hidden, so custom screens receive them even when they hide
+  those elements.
+
 ## Bug fixes
 
 * `device-cookie.js`: the `shinymanager_clear_device_cookie` handler took no

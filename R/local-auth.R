@@ -549,6 +549,10 @@ secure_server_local <- function(check_credentials,
   outputOptions(output, "sm_stage", suspendWhenHidden = FALSE)
   output$sm_login_error <- renderText(rv$error %||% "")
   output$sm_twofa_error <- renderText(rv$error %||% "")
+  # Keep the error outputs live while hidden, so a custom screen that hides
+  # them (e.g. display:none, mirroring the text elsewhere) still receives them.
+  outputOptions(output, "sm_login_error", suspendWhenHidden = FALSE)
+  outputOptions(output, "sm_twofa_error", suspendWhenHidden = FALSE)
 
   finish_login <- function(user_info) {
     token <- .tok$generate(user_info$user)
