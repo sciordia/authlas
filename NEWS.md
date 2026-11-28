@@ -11,6 +11,10 @@
 * New exported building blocks: `local_login_ui()` and `local_twofa_ui()` (the
   default screens, now with editable texts), `local_twofa_cells()`,
   `local_twofa_timer()` and `local_centered()`.
+* `secure_app_local()` and `secure_app_external()` gain `page_args`, passed to
+  `muiMaterial::muiMaterialPage()` for the authentication page. Use e.g.
+  `page_args = list(useMaterialIconsFilled = TRUE)` when a custom screen uses
+  Material Icons; the auth page only loads Roboto by default.
 * **Configurable messages.** `secure_server_local(messages = list(...))` overrides
   any of the error texts and the Pushover body; `local_messages()` lists them and
   rejects unknown names. Defaults are unchanged (Spanish).

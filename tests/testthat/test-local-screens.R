@@ -100,3 +100,32 @@ test_that("device-cookie.js handlers take exactly one argument (Shiny requiremen
   expect_length(handlers, 2)
   expect_true(all(grepl("function \\(msg\\)", handlers)))
 })
+
+test_that("page_args reaches muiMaterialPage() and is validated", {
+  skip_if_no_mui()
+  render_head <- function(app) {
+    htmltools::renderTags(app(list(QUERY_STRING = "")))$head
+  }
+  default_head <- render_head(secure_app_local(ui = htmltools::div("app")))
+  expect_match(default_head, "family=Roboto", fixed = TRUE)
+  expect_false(grepl("Material+Icons", default_head, fixed = TRUE))
+
+  icons_head <- render_head(secure_app_local(
+    ui = htmltools::div("app"),
+    page_args = list(useMaterialIconsFilled = TRUE, useMaterialIconsOutlined = TRUE)
+  ))
+  expect_match(icons_head, "family=Material+Icons\"", fixed = TRUE)
+  expect_match(icons_head, "family=Material+Icons+Outlined", fixed = TRUE)
+  expect_match(icons_head, "family=Roboto", fixed = TRUE)     # default kept
+
+  ext_head <- render_head(secure_app_external(
+    ui = htmltools::div("app"), page_args = list(useMaterialIconsRounded = TRUE)
+  ))
+  expect_match(ext_head, "Material+Icons+Round", fixed = TRUE)
+
+  expect_error(secure_app_local(ui = "x", page_args = list(useMaterialIcons = TRUE)),
+               "Unsupported `page_args`: useMaterialIcons")
+  expect_error(secure_app_local(ui = "x", page_args = list(suppressBootstrap = FALSE)),
+               "Unsupported")
+  expect_error(secure_app_local(ui = "x", page_args = list(TRUE)), "named list")
+})

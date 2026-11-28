@@ -394,6 +394,13 @@ send_2fa <- function(db, user_id, code, pushover_app_token,
 #'   must carry the ids listed in \link{local-screens}; a warning names any
 #'   required id that is missing.
 #'
+#' @param page_args Named list of options passed to
+#'   \code{muiMaterial::muiMaterialPage()} for the authentication page, e.g.
+#'   \code{list(useMaterialIconsFilled = TRUE)} to load the Material Icons font
+#'   (needed by \code{muiMaterial::Icon()} ligatures in custom screens).
+#'   \code{useFontRoboto} defaults to \code{TRUE}; \code{suppressBootstrap}
+#'   cannot be changed.
+#'
 #' @return \code{secure_app_local()} returns a UI function.
 #'
 #' @export
@@ -404,7 +411,9 @@ secure_app_local <- function(ui,
                              twofa_window = 30,
                              head_auth = NULL,
                              login_ui = NULL,
-                             twofa_ui = NULL) {
+                             twofa_ui = NULL,
+                             page_args = NULL) {
+  page_args <- check_page_args(page_args)
   lan <- use_language(language)
   ui <- force(ui)
   head_auth <- force(head_auth)
@@ -436,8 +445,8 @@ secure_app_local <- function(ui,
         if (isTRUE(timeout)) singleton(tags$head(tags$script(src = "authlas/timeout.js")))
       )
     } else {
-      muiMaterial::muiMaterialPage(
-        useFontRoboto = TRUE,
+      auth_page(
+        page_args = page_args,
         muiMaterial::CssBaseline(),
         sm_auth_dependency(
           stylesheet = c("styles-auth.css", "styles-local.css"),

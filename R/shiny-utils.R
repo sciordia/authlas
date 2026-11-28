@@ -13,6 +13,31 @@ sm_auth_dependency <- function(stylesheet = NULL, script = NULL, head_auth = NUL
   )
 }
 
+# Options of muiMaterial::muiMaterialPage() that the auth page lets apps set
+# (fonts/icon fonts, body style, React debug). suppressBootstrap is fixed to
+# TRUE: mixing Bootstrap with Material UI breaks MUI's rem sizing.
+check_page_args <- function(page_args) {
+  if (is.null(page_args)) return(list())
+  if (!is.list(page_args) || (length(page_args) && (is.null(names(page_args)) ||
+                                                    !all(nzchar(names(page_args)))))) {
+    stop("`page_args` must be a named list.", call. = FALSE)
+  }
+  allowed <- setdiff(names(formals(muiMaterial::muiMaterialPage)),
+                     c("...", "suppressBootstrap"))
+  bad <- setdiff(names(page_args), allowed)
+  if (length(bad)) {
+    stop("Unsupported `page_args`: ", paste(bad, collapse = ", "),
+         ". Valid names: ", paste(allowed, collapse = ", "), call. = FALSE)
+  }
+  page_args
+}
+
+# The auth page: muiMaterialPage() with Roboto by default plus page_args.
+auth_page <- function(..., page_args = list()) {
+  args <- utils::modifyList(list(useFontRoboto = TRUE), page_args)
+  do.call(muiMaterial::muiMaterialPage, c(list(...), args))
+}
+
 # Send input value to know where we are (auth or app).
 shinymanager_where <- function(where) {
   tags$div(

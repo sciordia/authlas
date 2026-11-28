@@ -153,7 +153,10 @@ screen only has to carry the documented ids (`sm_email`, `sm_password`,
 `sm_twofa_error`; see `?local-screens`). The building blocks are exported:
 `local_login_ui()` / `local_twofa_ui()` (the defaults, with editable texts),
 `local_twofa_cells()`, `local_twofa_timer()` and `local_centered()`. Enter
-submits both screens.
+submits both screens. The auth page only loads the Roboto font; if your screens
+use Material Icons, load the icon font with
+`page_args = list(useMaterialIconsFilled = TRUE)` (any option of
+`muiMaterial::muiMaterialPage()` except `suppressBootstrap`).
 
 The texts produced by the server (errors, Pushover body) are set with
 `secure_server_local(messages = list(...))`; see `?local_messages` for the names.

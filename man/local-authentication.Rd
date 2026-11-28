@@ -17,7 +17,8 @@ secure_app_local(
   twofa_window = 30,
   head_auth = NULL,
   login_ui = NULL,
-  twofa_ui = NULL
+  twofa_ui = NULL,
+  page_args = NULL
 )
 
 secure_server_local(
@@ -62,6 +63,13 @@ a UI tag, or a function returning one; a \code{twofa_ui} function that
 takes an argument receives \code{twofa_window} (seconds). Custom screens
 must carry the ids listed in \link{local-screens}; a warning names any
 required id that is missing.}
+
+\item{page_args}{Named list of options passed to
+\code{muiMaterial::muiMaterialPage()} for the authentication page, e.g.
+\code{list(useMaterialIconsFilled = TRUE)} to load the Material Icons font
+(needed by \code{muiMaterial::Icon()} ligatures in custom screens).
+\code{useFontRoboto} defaults to \code{TRUE}; \code{suppressBootstrap}
+cannot be changed.}
 
 \item{check_credentials}{Function returned by \code{check_credentials_local}.}
 
