@@ -143,6 +143,33 @@ shinyApp(ui, server)
   `SHINYMANAGER_KEY` is still honored as a fallback).
 - Set `PUSHOVER_APP` to your Pushover application (API) token.
 
+### Custom screens and messages
+
+The login and 2FA screens can be replaced without copying any authlas internals:
+pass your own UI (a tag, or a function; a `twofa_ui` function receives the code
+window in seconds) to `secure_app_local(login_ui = , twofa_ui = )`. A custom
+screen only has to carry the documented ids (`sm_email`, `sm_password`,
+`sm_login`, `sm_login_error`; `sm_2fa_1`..`sm_2fa_6`, `sm_2fa_submit`,
+`sm_twofa_error`; see `?local-screens`). The building blocks are exported:
+`local_login_ui()` / `local_twofa_ui()` (the defaults, with editable texts),
+`local_twofa_cells()`, `local_twofa_timer()` and `local_centered()`. Enter
+submits both screens.
+
+The texts produced by the server (errors, Pushover body) are set with
+`secure_server_local(messages = list(...))`; see `?local_messages` for the names.
+
+```r
+ui <- secure_app_local(
+  ui = app_ui, language = "en",
+  login_ui = local_login_ui(title = "Sign in", password_label = "Password",
+                            login_label = "Sign in", cancel_label = NULL),
+  twofa_ui = function(seconds) local_twofa_ui(seconds, title = "Two-step verification")
+)
+# in the server:
+secure_server_local(check_credentials_local(db), db = db,
+                    messages = list(invalid_credentials = "Wrong email or password."))
+```
+
 Full example (incl. a no-Pushover testing tip):
 `system.file("examples", "local_auth.R", package = "authlas")`.
 

@@ -10,10 +10,25 @@
 
 # Run `fn(con)` against a duckdb connection. `x` may be a path (opened and closed
 # here) or an existing DBIConnection (used as-is).
+# Open a connection to the duckdb user store. authlas needs neither DuckDB
+# extensions nor stored secrets, so on duckdb >= 2.0 (which added these
+# arguments) the driver is created with a per-session home and extensions
+# disabled: nothing is written to the shared ~/.duckdb and the storage/extension
+# advisories are not printed on every connection. Older duckdb versions get the
+# plain driver.
+db_connect <- function(dbdir) {
+  require_pkg("DBI"); require_pkg("duckdb")
+  drv_args <- names(formals(duckdb::duckdb))
+  args <- list()
+  if ("shared_home" %in% drv_args) args$shared_home <- FALSE
+  if ("allow_extensions" %in% drv_args) args$allow_extensions <- FALSE
+  DBI::dbConnect(do.call(duckdb::duckdb, args), dbdir = dbdir)
+}
+
 with_con <- function(x, fn) {
   require_pkg("DBI"); require_pkg("duckdb")
   if (inherits(x, "DBIConnection")) return(fn(x))
-  con <- DBI::dbConnect(duckdb::duckdb(), dbdir = x)
+  con <- db_connect(x)
   on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
   fn(con)
 }

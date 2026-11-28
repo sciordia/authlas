@@ -1,6 +1,6 @@
 Package: authlas
 Title: Authentication and Access Container for 'Shiny' and 'webR'
-Version: 0.4.1
+Version: 0.5.0
 Authors@R:
     person("Sergio", "Ciordia", email = "wardiam@gmail.com", role = c("aut", "cre"))
 Author: Sergio Ciordia [aut, cre]
@@ -31,4 +31,4 @@ Suggests:
     openssl,
     pushoverr
 Config/testthat/edition: 3
-Config/roxygen2/version: 8.0.0
+Config/roxygen2/version: 8.1.0

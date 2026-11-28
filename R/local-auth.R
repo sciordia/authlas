@@ -60,7 +60,7 @@ check_credentials_local <- function(db, allowed_roles = NULL) {
   }
 }
 
-# --- default screens (muiMaterial) -----------------------------------------
+# --- screens (muiMaterial) -------------------------------------------------
 #
 # Both screens are rendered statically into the auth page and toggled with
 # conditionalPanel(output.sm_stage). muiMaterial components (pure React) are kept
@@ -69,7 +69,84 @@ check_credentials_local <- function(db, allowed_roles = NULL) {
 # muiMaterial statically (as opposed to via renderUI) is what lets shiny.react
 # initialize its runtime correctly.
 
-# Plain centered wrapper.
+#' Screens of the local (server) authentication page
+#'
+#' Building blocks of the login and two-factor screens shown by
+#' \code{\link{secure_app_local}()}. \code{local_login_ui()} and
+#' \code{local_twofa_ui()} are the default screens (their texts can be changed
+#' through the arguments); pass them, or your own UI, to the \code{login_ui} /
+#' \code{twofa_ui} arguments of \code{secure_app_local()}.
+#'
+#' @section Building your own screens:
+#' A custom screen can use any layout or components (muiMaterial is
+#' recommended, since the auth page is a \code{muiMaterialPage()}), as long as
+#' it carries the input/output ids that \code{\link{secure_server_local}()}
+#' listens to:
+#'
+#' \strong{Login screen} (\code{login_ui})
+#' \describe{
+#'   \item{\code{sm_email}}{Text input with the email (e.g.
+#'     \code{muiMaterial::TextField.shinyInput("sm_email", ...)}). Required.}
+#'   \item{\code{sm_password}}{Password input. Required.}
+#'   \item{\code{sm_login}}{Button that submits the credentials. Required.}
+#'   \item{\code{sm_login_error}}{\code{textOutput()} for the login errors.
+#'     Required.}
+#'   \item{\code{sm_cancel}}{Button that clears both fields. Optional.}
+#' }
+#'
+#' \strong{2FA screen} (\code{twofa_ui})
+#' \describe{
+#'   \item{\code{sm_2fa_1} ... \code{sm_2fa_6}}{The six code cells (class
+#'     \code{sm-2fa-cell}); use \code{local_twofa_cells()}. They are assembled
+#'     into \code{input$sm_2fa_code} by the bundled JavaScript. Required.}
+#'   \item{\code{sm_2fa_submit}}{Button that validates the code. Required.}
+#'   \item{\code{sm_twofa_error}}{\code{textOutput()} for the 2FA errors.
+#'     Required.}
+#'   \item{\code{sm_2fa_resend}}{Button that sends a new code. Optional.}
+#'   \item{\code{sm_2fa_cancel}}{Button that returns to the login screen.
+#'     Optional.}
+#'   \item{\code{sm-2fa-timer}}{Countdown element; use
+#'     \code{local_twofa_timer()}. Optional.}
+#' }
+#'
+#' Pressing Enter in \code{sm_email} / \code{sm_password} submits the login, and
+#' pressing Enter in a code cell submits the 2FA code. The current field values
+#' are sent to the server before the submit event (muiMaterial text fields
+#' otherwise report their value with a 250 ms delay), so this works with any
+#' input whose DOM element carries the documented id.
+#'
+#' @param title,instructions Screen heading and (2FA) explanatory text.
+#' @param email_label,password_label Labels of the credential fields.
+#' @param login_label,cancel_label,submit_label,resend_label Button labels.
+#' @param expires_label Text of the countdown; \code{\%s} is replaced by the
+#'   live number of seconds.
+#' @param seconds Seconds shown by the countdown (match the server's
+#'   \code{twofa_window}).
+#' @param ... Elements placed in the centered card.
+#'
+#' @return A UI tag (list).
+#'
+#' @examples
+#' # Default screens with English texts
+#' login <- local_login_ui(title = "Sign in", password_label = "Password",
+#'                         login_label = "Sign in", cancel_label = "Clear")
+#'
+#' # A fully custom 2FA screen
+#' twofa <- function(seconds) {
+#'   local_centered(
+#'     muiMaterial::Typography("Enter your code", variant = "h5"),
+#'     local_twofa_cells(),
+#'     local_twofa_timer(seconds, label = "Expires in %s s"),
+#'     shiny::textOutput("sm_twofa_error"),
+#'     muiMaterial::Button.shinyInput("sm_2fa_submit", "Verify", variant = "contained")
+#'   )
+#' }
+#'
+#' @name local-screens
+NULL
+
+#' @rdname local-screens
+#' @export
 local_centered <- function(...) {
   tags$div(
     style = paste0(
@@ -84,30 +161,39 @@ local_centered <- function(...) {
   )
 }
 
-# Default login screen.
-local_login_ui <- function() {
+#' @rdname local-screens
+#' @export
+local_login_ui <- function(title = "Acceso",
+                           email_label = "Email",
+                           password_label = "Contrase\u00f1a",
+                           login_label = "Acceder",
+                           cancel_label = "Cancelar") {
   local_centered(
-    muiMaterial::Typography("Acceso", variant = "h5", gutterBottom = TRUE),
+    muiMaterial::Typography(title, variant = "h5", gutterBottom = TRUE),
     muiMaterial::TextField.shinyInput(
-      "sm_email", label = "Email", type = "email",
+      "sm_email", label = email_label, type = "email",
       fullWidth = TRUE, margin = "normal"
     ),
     muiMaterial::TextField.shinyInput(
-      "sm_password", label = "Contrase\u00f1a", type = "password",
+      "sm_password", label = password_label, type = "password",
       fullWidth = TRUE, margin = "normal"
     ),
     tags$div(
       style = "display:flex;gap:8px;justify-content:center;margin-top:16px;",
-      muiMaterial::Button.shinyInput("sm_login", "Acceder", variant = "contained"),
-      muiMaterial::Button.shinyInput("sm_cancel", "Cancelar", variant = "outlined")
+      muiMaterial::Button.shinyInput("sm_login", login_label, variant = "contained"),
+      if (!is.null(cancel_label)) {
+        muiMaterial::Button.shinyInput("sm_cancel", cancel_label, variant = "outlined")
+      }
     ),
     tags$div(class = "sm-local-error", textOutput("sm_login_error", inline = TRUE))
   )
 }
 
-# The six single-digit cells (plain inputs styled via styles-local.css; the
-# values are assembled into input$sm_2fa_code by twofa.js).
-twofa_cells <- function() {
+#' @rdname local-screens
+#' @export
+local_twofa_cells <- function() {
+  # Plain inputs styled via styles-local.css; twofa.js assembles their values
+  # into input$sm_2fa_code.
   tags$div(
     class = "sm-2fa-cells",
     lapply(1:6, function(i) {
@@ -119,40 +205,169 @@ twofa_cells <- function() {
   )
 }
 
-# Default 2FA screen with a cosmetic countdown.
-local_twofa_ui <- function(seconds = 30) {
+#' @rdname local-screens
+#' @param label Countdown text for \code{local_twofa_timer()}; \code{\%s} is
+#'   replaced by the live number of seconds.
+#' @export
+local_twofa_timer <- function(seconds = 30, label = "Caduca en %s s") {
+  parts <- strsplit(label, "%s", fixed = TRUE)[[1]]
+  if (!grepl("%s", label, fixed = TRUE)) parts <- c(paste0(label, " "), "")
+  if (length(parts) < 2) parts <- c(parts, "")
+  tags$div(
+    class = "sm-2fa-timer",
+    style = "margin:4px 0;font-size:12px;color:#666;",
+    parts[1],
+    tags$span(id = "sm-2fa-timer", `data-window` = seconds, seconds),
+    paste(parts[-1], collapse = "%s")
+  )
+}
+
+#' @rdname local-screens
+#' @export
+local_twofa_ui <- function(seconds = 30,
+                           title = "Verificaci\u00f3n en dos pasos",
+                           instructions = paste0(
+                             "Introduce el c\u00f3digo de 6 d\u00edgitos que ",
+                             "has recibido en tu dispositivo."
+                           ),
+                           expires_label = "Caduca en %s s",
+                           submit_label = "Validar",
+                           resend_label = "Reenviar",
+                           cancel_label = "Cancelar") {
   local_centered(
-    muiMaterial::Typography("Verificaci\u00f3n en dos pasos", variant = "h5", gutterBottom = TRUE),
-    muiMaterial::Typography(
-      "Introduce el c\u00f3digo de 6 d\u00edgitos que has recibido en tu dispositivo.",
-      variant = "body2"
-    ),
-    twofa_cells(),
-    tags$div(
-      style = "margin:4px 0;font-size:12px;color:#666;",
-      "Caduca en ",
-      tags$span(id = "sm-2fa-timer", `data-window` = seconds, seconds),
-      " s"
-    ),
+    muiMaterial::Typography(title, variant = "h5", gutterBottom = TRUE),
+    if (!is.null(instructions)) muiMaterial::Typography(instructions, variant = "body2"),
+    local_twofa_cells(),
+    if (!is.null(expires_label)) local_twofa_timer(seconds, expires_label),
     tags$div(class = "sm-local-error", textOutput("sm_twofa_error", inline = TRUE)),
     tags$div(
       style = "display:flex;gap:8px;justify-content:center;margin-top:16px;",
-      muiMaterial::Button.shinyInput("sm_2fa_submit", "Validar", variant = "contained"),
-      muiMaterial::Button.shinyInput("sm_2fa_resend", "Reenviar", variant = "text"),
-      muiMaterial::Button.shinyInput("sm_2fa_cancel", "Cancelar", variant = "outlined")
+      muiMaterial::Button.shinyInput("sm_2fa_submit", submit_label, variant = "contained"),
+      if (!is.null(resend_label)) {
+        muiMaterial::Button.shinyInput("sm_2fa_resend", resend_label, variant = "text")
+      },
+      if (!is.null(cancel_label)) {
+        muiMaterial::Button.shinyInput("sm_2fa_cancel", cancel_label, variant = "outlined")
+      }
     )
   )
 }
 
+# Resolve a screen argument: NULL -> default, function -> called (passing
+# `seconds` when it takes an argument), anything else -> used as is.
+resolve_screen <- function(x, default, seconds = NULL) {
+  if (is.null(x)) x <- default
+  if (is.function(x)) {
+    if (!is.null(seconds) && length(formals(x)) > 0) x(seconds) else x()
+  } else {
+    x
+  }
+}
+
+# Ids a screen must carry for secure_server_local() to work.
+login_required_ids <- c("sm_email", "sm_password", "sm_login", "sm_login_error")
+twofa_required_ids <- c(paste0("sm_2fa_", 1:6), "sm_2fa_submit", "sm_twofa_error")
+
+# Warn (once, when the app UI is built) if a custom screen misses required ids.
+# muiMaterial components serialize their inputId into the rendered HTML, so a
+# plain text search over the rendered tags finds them as well.
+check_screen_ids <- function(screen, ids, arg) {
+  html <- tryCatch(as.character(htmltools::renderTags(screen)$html),
+                   error = function(e) NULL)
+  if (is.null(html)) return(invisible(TRUE))
+  missing <- ids[!vapply(ids, function(id) {
+    grepl(paste0("[\"'\\\\]", id, "[\"'\\\\]"), html)
+  }, logical(1))]
+  if (length(missing)) {
+    warning(sprintf("`%s` is missing the required id(s): %s. See ?local-screens.",
+                    arg, paste(missing, collapse = ", ")), call. = FALSE)
+  }
+  invisible(length(missing) == 0)
+}
+
+# --- configurable messages -------------------------------------------------
+
+#' Messages of the local (server) authentication flow
+#'
+#' Returns the texts that \code{\link{secure_server_local}()} shows on the
+#' login/2FA screens and sends through Pushover. Defaults are in Spanish; pass
+#' any subset to override it, either here or directly as
+#' \code{secure_server_local(messages = list(...))}.
+#'
+#' @param ... Named messages to override. Valid names:
+#'   \describe{
+#'     \item{\code{invalid_credentials}}{Wrong email/password or unauthorized
+#'       user.}
+#'     \item{\code{send_failed}}{The 2FA code could not be delivered.}
+#'     \item{\code{resend_failed}}{The 2FA code could not be re-delivered.}
+#'     \item{\code{code_invalid}}{No pending/already used code (back to login).}
+#'     \item{\code{too_many_attempts}}{Attempt limit reached (back to login).}
+#'     \item{\code{code_expired}}{The code is older than \code{twofa_window}.}
+#'     \item{\code{wrong_code_one}}{Wrong code, one attempt left.}
+#'     \item{\code{wrong_code_many}}{Wrong code, several attempts left;
+#'       \code{\%d} is replaced by the number.}
+#'     \item{\code{pushover_message}}{Body of the Pushover notification;
+#'       \code{\%s} is replaced by the code (must be present).}
+#'   }
+#'
+#' @return A named list with every message.
+#'
+#' @examples
+#' local_messages(invalid_credentials = "Wrong email or password.",
+#'                wrong_code_many = "Wrong code. %d attempts left.")
+#'
+#' @export
+local_messages <- function(...) {
+  defaults <- list(
+    invalid_credentials = "Credenciales no v\u00e1lidas.",
+    send_failed = "No se pudo enviar el c\u00f3digo de verificaci\u00f3n.",
+    resend_failed = "No se pudo reenviar el c\u00f3digo.",
+    code_invalid = "El c\u00f3digo ya no es v\u00e1lido. Vuelve a iniciar sesi\u00f3n.",
+    too_many_attempts = "Demasiados intentos. Vuelve a iniciar sesi\u00f3n.",
+    code_expired = "El c\u00f3digo ha caducado. Pulsa Reenviar.",
+    wrong_code_one = "C\u00f3digo incorrecto. Te queda 1 intento.",
+    wrong_code_many = "C\u00f3digo incorrecto. Te quedan %d intentos.",
+    pushover_message = "Tu c\u00f3digo de acceso es: %s"
+  )
+  over <- list(...)
+  # Allow local_messages(list(...)) as well as local_messages(a = , b = ).
+  if (length(over) == 1 && is.null(names(over)) && is.list(over[[1]])) over <- over[[1]]
+  if (!length(over)) return(defaults)
+  if (is.null(names(over)) || !all(nzchar(names(over)))) {
+    stop("All messages must be named.", call. = FALSE)
+  }
+  unknown <- setdiff(names(over), names(defaults))
+  if (length(unknown)) {
+    stop("Unknown message(s): ", paste(unknown, collapse = ", "),
+         ". Valid names: ", paste(names(defaults), collapse = ", "), call. = FALSE)
+  }
+  ok <- vapply(over, function(x) is.character(x) && length(x) == 1 && !is.na(x), logical(1))
+  if (!all(ok)) {
+    stop("Messages must be single strings: ", paste(names(over)[!ok], collapse = ", "),
+         call. = FALSE)
+  }
+  if (!is.null(over$pushover_message) && !grepl("%s", over$pushover_message, fixed = TRUE)) {
+    stop("`pushover_message` must contain %s (replaced by the code).", call. = FALSE)
+  }
+  utils::modifyList(defaults, over)
+}
+
+# Fill a placeholder without sprintf() warnings when it is absent.
+fill_msg <- function(msg, placeholder, value) {
+  sub(placeholder, value, msg, fixed = TRUE)
+}
+
 # Send the 2FA code through Pushover. Returns TRUE on success.
-send_2fa <- function(db, user_id, code, pushover_app_token, title = "C\u00f3digo de acceso") {
+send_2fa <- function(db, user_id, code, pushover_app_token,
+                     title = "C\u00f3digo de acceso",
+                     message = "Tu c\u00f3digo de acceso es: %s") {
   require_pkg("pushoverr")
   row <- with_con(db, function(con) db_get_user_by_id(con, user_id))
   if (is.null(row) || is.na(row$pushover_user_key_enc)) return(FALSE)
   user_key <- decrypt_secret(row$pushover_user_key_enc)
   tryCatch({
     pushoverr::pushover(
-      message = paste0("Tu c\u00f3digo de acceso es: ", code),
+      message = fill_msg(message, "%s", code),
       title = title, user = user_key, app = pushover_app_token
     )
     TRUE
@@ -172,6 +387,12 @@ send_2fa <- function(db, user_id, code, pushover_app_token, title = "C\u00f3digo
 #' @param head_auth Tags to add to the authentication page head.
 #' @param twofa_window Seconds shown by the cosmetic 2FA countdown (match the
 #'   server's \code{twofa_window}).
+#' @param login_ui,twofa_ui Custom login and 2FA screens. \code{NULL} (default)
+#'   uses \code{\link{local_login_ui}()} / \code{\link{local_twofa_ui}()}. Either
+#'   a UI tag, or a function returning one; a \code{twofa_ui} function that
+#'   takes an argument receives \code{twofa_window} (seconds). Custom screens
+#'   must carry the ids listed in \link{local-screens}; a warning names any
+#'   required id that is missing.
 #'
 #' @return \code{secure_app_local()} returns a UI function.
 #'
@@ -181,10 +402,20 @@ secure_app_local <- function(ui,
                              language = "en",
                              timeout = TRUE,
                              twofa_window = 30,
-                             head_auth = NULL) {
+                             head_auth = NULL,
+                             login_ui = NULL,
+                             twofa_ui = NULL) {
   lan <- use_language(language)
   ui <- force(ui)
   head_auth <- force(head_auth)
+  default_twofa <- function(seconds) local_twofa_ui(seconds)
+  if (!is.null(login_ui)) {
+    check_screen_ids(resolve_screen(login_ui, local_login_ui), login_required_ids, "login_ui")
+  }
+  if (!is.null(twofa_ui)) {
+    check_screen_ids(resolve_screen(twofa_ui, default_twofa, twofa_window),
+                     twofa_required_ids, "twofa_ui")
+  }
 
   function(request) {
     query <- parseQueryString(request$QUERY_STRING)
@@ -210,14 +441,16 @@ secure_app_local <- function(ui,
         muiMaterial::CssBaseline(),
         sm_auth_dependency(
           stylesheet = c("styles-auth.css", "styles-local.css"),
-          script = c("device-cookie.js", "twofa.js"),
+          script = c("device-cookie.js", "twofa.js", "login-submit.js"),
           head_auth = head_auth
         ),
         tags$div(
           class = "panel-auth",
           tags$div(style = "display:none;", textOutput("sm_stage")),
-          conditionalPanel(condition = "output.sm_stage != 'twofa'", local_login_ui()),
-          conditionalPanel(condition = "output.sm_stage == 'twofa'", local_twofa_ui(twofa_window))
+          conditionalPanel(condition = "output.sm_stage != 'twofa'",
+                           resolve_screen(login_ui, local_login_ui)),
+          conditionalPanel(condition = "output.sm_stage == 'twofa'",
+                           resolve_screen(twofa_ui, default_twofa, twofa_window))
         ),
         shinymanager_where("authentication"),
         shinymanager_language(lan$get_language())
@@ -240,6 +473,10 @@ secure_app_local <- function(ui,
 #'   (see \code{\link{add_user}}/\code{\link{set_user_settings}}). Whether 2FA is
 #'   required at all is also decided per user (\code{twofa_enabled}); users with
 #'   2FA disabled log in straight after a valid password.
+#' @param messages Texts shown to the user and sent through Pushover: a named
+#'   list overriding any subset of \code{\link{local_messages}()} (e.g.
+#'   \code{list(invalid_credentials = "Wrong email or password.")}). Unknown
+#'   names are an error.
 #' @param check_credentials Function returned by \code{check_credentials_local}.
 #' @param session Shiny session.
 #'
@@ -256,8 +493,10 @@ secure_server_local <- function(check_credentials,
                                 remember_device = TRUE,
                                 device_ttl_hours = 24,
                                 timeout = 15,
+                                messages = NULL,
                                 session = shiny::getDefaultReactiveDomain()) {
   if (is.null(pushover_title)) pushover_title <- "C\u00f3digo de acceso"
+  msg <- local_messages(as.list(messages))
   input <- session$input
   output <- session$output
 
@@ -271,10 +510,16 @@ secure_server_local <- function(check_credentials,
   token_start <- isolate(getToken(session = session))
   isolate(resetQueryString(session = session))
 
+  # Language: the one in the URL wins (set after login), otherwise the one the
+  # UI announces through the hidden shinymanager_language input (the
+  # `language` argument of secure_app_local()).
   lan <- reactiveVal(use_language())
   observe({
-    lang <- getLanguage(session = session)
-    if (!is.null(lang)) lan(use_language(lang))
+    lang <- getLanguage(session = session) %||% input$shinymanager_language
+    if (!is.null(lang) && nzchar(lang) && !identical(lang, isolate(lan())$get_language())) {
+      new_lan <- tryCatch(use_language(lang), error = function(e) NULL)
+      if (!is.null(new_lan)) lan(new_lan)
+    }
   })
 
   user_info_rv <- reactiveValues(result = FALSE, user = NULL, user_info = NULL)
@@ -307,14 +552,14 @@ secure_server_local <- function(check_credentials,
   start_2fa <- function(user_id) {
     code <- generate_2fa_code()
     with_con(db, function(con) db_set_twofa(con, user_id, hash_password(code)))
-    send_2fa(db, user_id, code, pushover_app_token, pushover_title)
+    send_2fa(db, user_id, code, pushover_app_token, pushover_title, msg$pushover_message)
   }
 
   # Step 1: credentials.
   observeEvent(input$sm_login, {
     res <- check_credentials(input$sm_email, input$sm_password)
     if (!isTRUE(res$result) || !isTRUE(res$authorized)) {
-      rv$error <- "Credenciales no v\u00e1lidas."
+      rv$error <- msg$invalid_credentials
       return()
     }
     rv$pending <- res$user_info
@@ -346,7 +591,7 @@ secure_server_local <- function(check_credentials,
       rv$error <- NULL
       rv$stage <- "twofa"
     } else {
-      rv$error <- "No se pudo enviar el c\u00f3digo de verificaci\u00f3n."
+      rv$error <- msg$send_failed
     }
   }, ignoreInit = TRUE)
 
@@ -363,17 +608,17 @@ secure_server_local <- function(check_credentials,
     if (is.null(uid)) { rv$stage <- "login"; return() }
     tw <- with_con(db, function(con) db_get_twofa(con, uid))
     if (is.null(tw) || isTRUE(tw$consumed)) {
-      rv$error <- "El c\u00f3digo ya no es v\u00e1lido. Vuelve a iniciar sesi\u00f3n."
+      rv$error <- msg$code_invalid
       rv$stage <- "login"
       return()
     }
     if (tw$attempts >= max_attempts) {
-      rv$error <- "Demasiados intentos. Vuelve a iniciar sesi\u00f3n."
+      rv$error <- msg$too_many_attempts
       rv$stage <- "login"
       return()
     }
     if ((now_epoch() - tw$created_at) > twofa_window) {
-      rv$error <- "El c\u00f3digo ha caducado. Pulsa Reenviar."
+      rv$error <- msg$code_expired
       return()
     }
     code <- input$sm_2fa_code %||% ""
@@ -381,12 +626,12 @@ secure_server_local <- function(check_credentials,
       with_con(db, function(con) db_incr_twofa_attempts(con, uid))
       remaining <- max_attempts - (tw$attempts + 1)
       if (remaining <= 0) {
-        rv$error <- "Demasiados intentos. Vuelve a iniciar sesi\u00f3n."
+        rv$error <- msg$too_many_attempts
         rv$stage <- "login"
       } else if (remaining == 1) {
-        rv$error <- "C\u00f3digo incorrecto. Te queda 1 intento."
+        rv$error <- msg$wrong_code_one
       } else {
-        rv$error <- sprintf("C\u00f3digo incorrecto. Te quedan %d intentos.", remaining)
+        rv$error <- fill_msg(msg$wrong_code_many, "%d", remaining)
       }
       return()
     }
@@ -405,7 +650,7 @@ secure_server_local <- function(check_credentials,
     if (!is.null(uid) && start_2fa(uid)) {
       rv$error <- NULL
     } else {
-      rv$error <- "No se pudo reenviar el c\u00f3digo."
+      rv$error <- msg$resend_failed
     }
   }, ignoreInit = TRUE)
 

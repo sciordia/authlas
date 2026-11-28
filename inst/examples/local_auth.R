@@ -29,7 +29,7 @@ if (!nzchar(Sys.getenv("AUTHLAS_KEY"))) {
 # block in production (and set PUSHOVER_APP + each user's real Pushover key).
 assignInNamespace(
   "send_2fa",
-  function(db, user_id, code, pushover_app_token, title = "x") {
+  function(db, user_id, code, ...) {
     message(">>> [DEMO] 2FA code: ", code)
     TRUE
   },

@@ -1,3 +1,41 @@
+# authlas 0.5.0
+
+## Features
+
+* **Custom login and 2FA screens.** `secure_app_local()` gains `login_ui` and
+  `twofa_ui`: pass a UI tag or a function (a `twofa_ui` function receives
+  `twofa_window`). Apps no longer need to copy `secure_app_local()` and reach for
+  internals (`.tok`, `fab_button()`, ...) to restyle the access page. The ids a
+  custom screen must carry are documented in `?local-screens`, and a warning
+  names any required id that is missing.
+* New exported building blocks: `local_login_ui()` and `local_twofa_ui()` (the
+  default screens, now with editable texts), `local_twofa_cells()`,
+  `local_twofa_timer()` and `local_centered()`.
+* **Configurable messages.** `secure_server_local(messages = list(...))` overrides
+  any of the error texts and the Pushover body; `local_messages()` lists them and
+  rejects unknown names. Defaults are unchanged (Spanish).
+* **Enter submits** the login form and the 2FA code. Before every login submit
+  (Enter or click) the current field values are pushed to the server, so the
+  250 ms debounce of muiMaterial text fields can no longer lose the last
+  keystrokes (or a password-manager autofill).
+
+## Bug fixes
+
+* `device-cookie.js`: the `shinymanager_clear_device_cookie` handler took no
+  argument, which Shiny rejects ("handler must be a function that takes one
+  argument"); it now registers correctly and the console error is gone.
+* The local variant now records the language set in `secure_app_local(language = )`
+  in the session (and the post-login URL) instead of always using `"en"`.
+* duckdb >= 2.0: connections are opened with a per-session home and extensions
+  disabled (authlas needs neither), so authlas no longer writes to the shared
+  `~/.duckdb` nor prints the storage advisory on every connection. Older duckdb
+  versions are used as before. Tested with duckdb 2.0.1.
+
+## Internal
+
+* The internal `send_2fa()` gains a `message` argument; code that stubs it (e.g.
+  the demo in `inst/examples/local_auth.R`) should accept `...`.
+
 # authlas 0.4.1
 
 ## Changes
