@@ -9,6 +9,12 @@ export(encrypt_secret)
 export(fab_button)
 export(get_labels)
 export(hash_password)
+export(local_centered)
+export(local_login_ui)
+export(local_messages)
+export(local_twofa_cells)
+export(local_twofa_timer)
+export(local_twofa_ui)
 export(secure_app_external)
 export(secure_app_local)
 export(secure_server_external)
@@ -20,16 +26,20 @@ export(verify_password)
 export(welcome_panel)
 import(shiny)
 importFrom(R6,R6Class)
-importFrom(htmltools,HTML)
-importFrom(htmltools,htmlDependency)
-importFrom(htmltools,tagAppendAttributes)
-importFrom(htmltools,tagList)
-importFrom(htmltools,tagQuery)
-importFrom(htmltools,tags)
+importFrom(htmltools,
+  HTML,
+  htmlDependency,
+  tagAppendAttributes,
+  tagList,
+  tagQuery,
+  tags
+)
 importFrom(jsonlite,toJSON)
-importFrom(shiny,addResourcePath)
-importFrom(shiny,getDefaultReactiveDomain)
-importFrom(shiny,getQueryString)
-importFrom(shiny,icon)
-importFrom(shiny,updateQueryString)
+importFrom(shiny,
+  addResourcePath,
+  getDefaultReactiveDomain,
+  getQueryString,
+  icon,
+  updateQueryString
+)
 importFrom(utils,modifyList)

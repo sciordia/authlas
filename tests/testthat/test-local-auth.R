@@ -82,7 +82,7 @@ test_that("databases from older versions are auto-migrated", {
   skip_if_no_db()
   withr::local_envvar(AUTHLAS_KEY = "test-master-key-123")
   dbf <- tempfile(fileext = ".duckdb")
-  con <- DBI::dbConnect(duckdb::duckdb(), dbdir = dbf)
+  con <- db_connect(dbf)
   # legacy schema: no twofa_enabled / device_ttl_hours columns
   DBI::dbExecute(con, "CREATE TABLE users (
       user_id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT, role TEXT,
@@ -90,7 +90,7 @@ test_that("databases from older versions are auto-migrated", {
   DBI::dbDisconnect(con, shutdown = TRUE)
 
   add_user(dbf, email = "legacy@example.org", password = "S3cr3t!")
-  con <- DBI::dbConnect(duckdb::duckdb(), dbdir = dbf)
+  con <- db_connect(dbf)
   cols <- DBI::dbGetQuery(con, "PRAGMA table_info('users')")$name
   DBI::dbDisconnect(con, shutdown = TRUE)
   expect_true(all(c("twofa_enabled", "device_ttl_hours") %in% cols))
@@ -101,7 +101,7 @@ test_that("device tokens are validated and expire", {
   skip_if_no_db()
   withr::local_envvar(AUTHLAS_KEY = "test-master-key-123")
   dbf <- seed_db()
-  con <- DBI::dbConnect(duckdb::duckdb(), dbdir = dbf)
+  con <- db_connect(dbf)
   on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
   uid <- db_get_user(con, "sergio@example.org")$user_id
 
@@ -113,4 +113,14 @@ test_that("device tokens are validated and expire", {
 
   expired <- db_add_device(con, uid, ttl_hours = -1)
   expect_null(db_check_device(con, expired))
+})
+
+test_that("db_connect() keeps duckdb >= 2.0 away from the shared ~/.duckdb", {
+  skip_if_no_db()
+  dbf <- tempfile(fileext = ".duckdb")
+  # no storage/extension advisory messages on connect
+  expect_silent(con <- db_connect(dbf))
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  expect_true(DBI::dbIsValid(con))
+  expect_identical(DBI::dbGetQuery(con, "SELECT 42 AS x")$x, 42L)
 })

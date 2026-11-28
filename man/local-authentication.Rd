@@ -15,7 +15,10 @@ secure_app_local(
   language = "en",
   timeout = TRUE,
   twofa_window = 30,
-  head_auth = NULL
+  head_auth = NULL,
+  login_ui = NULL,
+  twofa_ui = NULL,
+  page_args = NULL
 )
 
 secure_server_local(
@@ -28,6 +31,7 @@ secure_server_local(
   remember_device = TRUE,
   device_ttl_hours = 24,
   timeout = 15,
+  messages = NULL,
   session = shiny::getDefaultReactiveDomain()
 )
 }
@@ -53,6 +57,20 @@ minutes (0 disables).}
 
 \item{head_auth}{Tags to add to the authentication page head.}
 
+\item{login_ui, twofa_ui}{Custom login and 2FA screens. \code{NULL} (default)
+uses \code{\link{local_login_ui}()} / \code{\link{local_twofa_ui}()}. Either
+a UI tag, or a function returning one; a \code{twofa_ui} function that
+takes an argument receives \code{twofa_window} (seconds). Custom screens
+must carry the ids listed in \link{local-screens}; a warning names any
+required id that is missing.}
+
+\item{page_args}{Named list of options passed to
+\code{muiMaterial::muiMaterialPage()} for the authentication page, e.g.
+\code{list(useMaterialIconsFilled = TRUE)} to load the Material Icons font
+(needed by \code{muiMaterial::Icon()} ligatures in custom screens).
+\code{useFontRoboto} defaults to \code{TRUE}; \code{suppressBootstrap}
+cannot be changed.}
+
 \item{check_credentials}{Function returned by \code{check_credentials_local}.}
 
 \item{pushover_app_token}{Pushover application (API) token used to deliver
@@ -70,6 +88,11 @@ used for users that have no per-user \code{device_ttl_hours} of their own
 (see \code{\link{add_user}}/\code{\link{set_user_settings}}). Whether 2FA is
 required at all is also decided per user (\code{twofa_enabled}); users with
 2FA disabled log in straight after a valid password.}
+
+\item{messages}{Texts shown to the user and sent through Pushover: a named
+list overriding any subset of \code{\link{local_messages}()} (e.g.
+\code{list(invalid_credentials = "Wrong email or password.")}). Unknown
+names are an error.}
 
 \item{session}{Shiny session.}
 }

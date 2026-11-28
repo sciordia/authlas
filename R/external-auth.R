@@ -29,6 +29,12 @@
 #' @param external_input Shiny input id populated by JavaScript with the external
 #'   identity. A character email/user id or a list with \code{email}, \code{user},
 #'   \code{name}, \code{sub}, and \code{email_verified} is accepted.
+#' @param page_args Named list of options passed to
+#'   \code{muiMaterial::muiMaterialPage()} for the authentication page, e.g.
+#'   \code{list(useMaterialIconsFilled = TRUE)} to load the Material Icons font
+#'   (needed by \code{muiMaterial::Icon()} ligatures in custom screens).
+#'   \code{useFontRoboto} defaults to \code{TRUE}; \code{suppressBootstrap}
+#'   cannot be changed.
 #' @param keep_token Logical, keep the token used to authenticate in the URL.
 #' @param session Shiny session.
 #'
@@ -46,7 +52,9 @@ secure_app_external <- function(ui,
                                 head_auth = NULL,
                                 theme = NULL,
                                 language = "en",
-                                timeout = TRUE) {
+                                timeout = TRUE,
+                                page_args = NULL) {
+  page_args <- check_page_args(page_args)
   if (!language %in% c("en", "fr", "pt-BR", "es", "de", "pl", "ja", "el", "id", "zh-CN", "no")) {
     warning("Only supported language for the now are: en, fr, pt-BR, es, de, pl, ja, el, id, zh-CN, no", call. = FALSE)
     language <- "en"
@@ -97,8 +105,8 @@ secure_app_external <- function(ui,
         if (isTRUE(timeout)) singleton(tags$head(tags$script(src = "authlas/timeout.js")))
       )
     } else {
-      muiMaterial::muiMaterialPage(
-        useFontRoboto = TRUE,
+      auth_page(
+        page_args = page_args,
         muiMaterial::CssBaseline(),
         sm_auth_dependency(stylesheet = "styles-auth.css", head_auth = head_auth),
         waiting_ui,

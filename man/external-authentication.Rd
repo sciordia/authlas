@@ -13,7 +13,8 @@ secure_app_external(
   head_auth = NULL,
   theme = NULL,
   language = "en",
-  timeout = TRUE
+  timeout = TRUE,
+  page_args = NULL
 )
 
 check_credentials_external(
@@ -49,6 +50,13 @@ Bootstrap; this argument no longer applies.}
 
 \item{timeout}{Timeout session in minutes before logout if sleeping. Use 0 to
 disable.}
+
+\item{page_args}{Named list of options passed to
+\code{muiMaterial::muiMaterialPage()} for the authentication page, e.g.
+\code{list(useMaterialIconsFilled = TRUE)} to load the Material Icons font
+(needed by \code{muiMaterial::Icon()} ligatures in custom screens).
+\code{useFontRoboto} defaults to \code{TRUE}; \code{suppressBootstrap}
+cannot be changed.}
 
 \item{allowed_users}{Character vector of allowed emails or user ids.}
 

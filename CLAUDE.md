@@ -96,13 +96,18 @@ like the external variant's `user_info`; the per-user policy fields (`twofa_enab
 `device_ttl_hours`) are returned by `check_credentials_local()` at the top level, **not** inside
 `user_info`.
 
-- `secure_app_local(ui, ...)` — UI gate. When the token is invalid it renders a
-  `muiMaterial::muiMaterialPage()` (with `CssBaseline()`) hosting both the login and 2FA screens as
-  static `conditionalPanel`s toggled by `output.sm_stage`. Auth CSS/JS (`styles-local.css`,
-  `device-cookie.js`, `twofa.js`) are injected via the `sm_auth_dependency()` htmlDependency.
-- `secure_server_local(check_credentials, db, pushover_app_token, ...)` — the login/2FA state
-  machine (`rv$stage` = login/twofa), device-cookie checks, resend/cancel, logout and timeout
-  (reusing the external scaffolding). Returns reactive values with the user profile.
+- `secure_app_local(ui, ..., login_ui, twofa_ui)` — UI gate. When the token is invalid it renders
+  a `muiMaterial::muiMaterialPage()` (with `CssBaseline()`) hosting both the login and 2FA screens
+  as static `conditionalPanel`s toggled by `output.sm_stage`. The screens default to the exported
+  `local_login_ui()` / `local_twofa_ui()`; custom ones (tag or function) must carry the ids listed
+  in `?local-screens` (`check_screen_ids()` warns otherwise). Auth CSS/JS (`styles-local.css`,
+  `device-cookie.js`, `twofa.js`, `login-submit.js`) are injected via the `sm_auth_dependency()`
+  htmlDependency. `login-submit.js` makes Enter submit and pushes the DOM values of
+  `sm_email`/`sm_password` before each login submit (muiMaterial text fields debounce by 250 ms).
+- `secure_server_local(check_credentials, db, pushover_app_token, ..., messages)` — the login/2FA
+  state machine (`rv$stage` = login/twofa), device-cookie checks, resend/cancel, logout and
+  timeout (reusing the external scaffolding). User-facing texts come from `local_messages()`
+  (overridable via `messages`). Returns reactive values with the user profile.
 - `check_credentials_local(db, allowed_roles)` — validates email+password against duckdb and returns
   the `list(result, expired, authorized, user_info)` shape **plus** the top-level policy fields
   `twofa_enabled` and `device_ttl_hours`. **Never exposes the password hash, Pushover key, or the
@@ -114,7 +119,9 @@ like the external variant's `user_info`; the per-user policy fields (`twofa_enab
   override). Internal: `db_get_user()`, `db_set_twofa()`, `db_add_device()`, `db_check_device()`,
   etc., plus `db_ensure_user_settings()` which `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` migrates
   pre-existing databases (called from `create_user_db()`, `add_user()`, and the user readers).
-  `with_con()` accepts a path or an open connection.
+  `with_con()` accepts a path or an open connection; paths are opened with `db_connect()`, which on
+  duckdb >= 2.0 passes `shared_home = FALSE, allow_extensions = FALSE` (feature-detected via
+  `formals()`, so duckdb 1.x keeps working).
 - `R/crypto.R` — `hash_password()`/`verify_password()` (Argon2id via `sodium`),
   `encrypt_secret()`/`decrypt_secret()` (AES-CBC via `openssl`, key from `AUTHLAS_KEY`),
   `generate_2fa_code()`. Password = one-way hash; Pushover key = reversible encryption.

@@ -17,7 +17,7 @@ $(function () {
       "shinymanager_device=" + msg.value + ";path=/;max-age=" + maxAge + ";SameSite=Lax";
   });
 
-  Shiny.addCustomMessageHandler("shinymanager_clear_device_cookie", function () {
+  Shiny.addCustomMessageHandler("shinymanager_clear_device_cookie", function (msg) {
     document.cookie = "shinymanager_device=;path=/;max-age=0;SameSite=Lax";
   });
 });
