@@ -212,6 +212,19 @@ delete_user(db, "user@example.org")         # user, devices, codes and sessions
 `revoke_sessions(user_id, except = NULL)` closes all open sessions of a user at
 once (e.g. "log out my other sessions").
 
+To ask for the current password in an account page (before changing it or
+disabling 2FA), use `check_password()`: it counts failures with the same lockout
+as the login, so a stolen session cannot guess passwords from there.
+
+```r
+ok <- check_password(db, auth$user_id, input$current_password)
+if (!is.null(attr(ok, "locked_minutes"))) {
+  msg <- sprintf(local_messages()$login_locked, attr(ok, "locked_minutes"))
+} else if (isTRUE(ok)) {
+  set_password(db, auth$user_id, input$new_password, except = current_token())
+}
+```
+
 ### Remembered devices
 
 The "remember this device" cookie is scoped to the app's path and marked `Secure`
@@ -258,7 +271,7 @@ welcome_panel()
 secure_app_local(); secure_server_local(); check_credentials_local()
 create_user_db(); add_user(); set_user_settings()
 get_user(); list_users(); set_password(); set_role(); set_name(); set_twofa()
-get_pushover_key(); delete_user()
+get_pushover_key(); check_password(); delete_user()
 count_devices(); forget_devices()
 local_login_ui(); local_twofa_ui(); local_twofa_cells(); local_twofa_timer()
 local_centered(); local_messages()

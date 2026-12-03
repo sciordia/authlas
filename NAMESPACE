@@ -3,6 +3,7 @@
 export(add_user)
 export(check_credentials_external)
 export(check_credentials_local)
+export(check_password)
 export(count_devices)
 export(create_user_db)
 export(current_token)

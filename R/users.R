@@ -294,3 +294,86 @@ delete_user <- function(dbdir, user) {
   revoke_sessions(row$user_id)
   invisible(TRUE)
 }
+
+#' Check the password of a known user
+#'
+#' Verifies the current password of a user that is already identified, e.g.
+#' before changing the password or disabling 2FA in an account page. Unlike
+#' \code{\link{check_credentials_local}()}, it accepts a \code{user_id} and, by
+#' default, counts failures with the same counter and lockout as the login
+#' screen, so a stolen session cannot try passwords without limit from there.
+#' Server-only; never used in webR.
+#'
+#' With \code{lockout = TRUE} a wrong password adds a failure to the user's
+#' email (table \code{login_attempts}, shared with the login) and a right one
+#' clears them. After \code{max_failures} failures the email is locked for
+#' \code{lockout_minutes}: the login is refused too, and \code{check_password()}
+#' returns \code{FALSE} without checking, with attribute
+#' \code{"locked_minutes"} (minutes left, an integer >= 1) so the app can show
+#' the \code{login_locked} message (see \code{\link{local_messages}()}). Pass
+#' the same \code{max_login_failures} / \code{lockout_minutes} as to
+#' \code{\link{secure_server_local}()} if you changed them there.
+#'
+#' An unknown user gives \code{FALSE} after verifying against a dummy hash, so
+#' it takes the same time as a wrong password.
+#'
+#' @param dbdir Path to the duckdb file, or an open DBIConnection.
+#' @param user The user's \code{user_id} or email.
+#' @param password The password to check.
+#' @param lockout Whether failures count towards (and are refused by) the
+#'   login lockout. \code{FALSE} only checks, e.g. in admin scripts.
+#' @param max_failures,lockout_minutes Lockout policy, as
+#'   \code{max_login_failures} / \code{lockout_minutes} of
+#'   \code{secure_server_local()}.
+#'
+#' @return \code{TRUE} if the password is right, \code{FALSE} otherwise; while
+#'   locked (including right after the failure that locks), \code{FALSE} with
+#'   attribute \code{"locked_minutes"}.
+#'
+#' @examples
+#' \dontrun{
+#' ok <- check_password(db, auth$user_id, input$current_password)
+#' if (!is.null(attr(ok, "locked_minutes"))) {
+#'   msg <- sprintf(local_messages()$login_locked, attr(ok, "locked_minutes"))
+#' } else if (isTRUE(ok)) {
+#'   set_password(db, auth$user_id, input$new_password, except = current_token())
+#' }
+#' }
+#'
+#' @export
+check_password <- function(dbdir, user, password, lockout = TRUE,
+                           max_failures = 5, lockout_minutes = 15) {
+  if (!is.character(password) || length(password) != 1 || is.na(password)) password <- ""
+  lockout_sec <- lockout_minutes * 60
+  throttle <- isTRUE(lockout) && is.finite(max_failures) && max_failures > 0 && lockout_sec > 0
+  locked <- function(until) {
+    structure(FALSE, locked_minutes = as.integer(max(1, ceiling((until - now_epoch()) / 60))))
+  }
+  with_con(dbdir, function(con) {
+    row <- db_find_user(con, user)
+    # The lockout key is the email, as for the login (unknown emails count too).
+    key <- if (!is.null(row)) normalize_email(row$email) else {
+      u <- normalize_email(as.character(user)[1])
+      if (grepl("@", u, fixed = TRUE)) u else ""
+    }
+    if (throttle && nzchar(key)) {
+      until <- db_login_locked_until(con, key)
+      if (!is.na(until)) return(locked(until))
+    }
+    ok <- if (is.null(row)) {
+      verify_password(password, dummy_password_hash())
+      FALSE
+    } else {
+      verify_password(password, row$password_hash)
+    }
+    if (throttle && nzchar(key)) {
+      if (ok) {
+        db_login_success(con, key)
+      } else {
+        until <- db_login_failure(con, key, max_failures, lockout_sec)
+        if (!is.na(until)) return(locked(until))
+      }
+    }
+    isTRUE(ok)
+  })
+}
