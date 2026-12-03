@@ -501,7 +501,7 @@ secure_app_local <- function(ui,
         ui, menu, shinymanager_where("application"),
         shinymanager_language(lan$get_language()),
         singleton(tags$head(tags$script(HTML(external_logout_handler_js())))),
-        if (isTRUE(timeout)) singleton(tags$head(tags$script(src = "authlas/timeout.js")))
+        if (isTRUE(timeout)) sm_timeout_dependency()
       )
     } else {
       auth_page(

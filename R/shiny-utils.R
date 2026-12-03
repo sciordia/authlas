@@ -1,15 +1,32 @@
 # Auth-page assets as an htmlDependency, so the CSS/JS (and optional head_auth
 # tags) are injected into the document <head> even when the page is built with
-# muiMaterial::muiMaterialPage() (which constructs its own <html>/<head>). Files
-# are served from the registered "authlas" resource path (see onLoad.R).
+# muiMaterial::muiMaterialPage() (which constructs its own <html>/<head>).
+#
+# The files are served from the package directory (src = file), so Shiny puts
+# the package version in their URL ("authlas-auth-<version>/twofa.js"): after
+# an upgrade browsers fetch the new scripts instead of reusing cached ones from
+# the unversioned "authlas/" resource path.
+assets_dir <- function() system.file("assets", package = "authlas")
+
 sm_auth_dependency <- function(stylesheet = NULL, script = NULL, head_auth = NULL) {
   htmltools::htmlDependency(
     name = "authlas-auth",
     version = as.character(utils::packageVersion("authlas")),
-    src = c(href = "authlas"),
+    src = c(file = assets_dir()),
     stylesheet = stylesheet,
     script = script,
     head = if (!is.null(head_auth)) as.character(htmltools::tagList(head_auth)) else NULL
+  )
+}
+
+# The inactivity script of the authenticated app (versioned URL, see above).
+sm_timeout_dependency <- function() {
+  htmltools::htmlDependency(
+    name = "authlas-timeout",
+    version = as.character(utils::packageVersion("authlas")),
+    src = c(file = assets_dir()),
+    script = "timeout.js",
+    all_files = FALSE
   )
 }
 
