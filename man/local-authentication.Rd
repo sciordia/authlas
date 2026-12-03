@@ -33,6 +33,9 @@ secure_server_local(
   timeout = 15,
   max_login_failures = 5,
   lockout_minutes = 15,
+  max_resends = 3,
+  max_sends = 5,
+  send_window_minutes = 15,
   messages = NULL,
   session = shiny::getDefaultReactiveDomain()
 )
@@ -103,6 +106,14 @@ session, further attempts are refused for \code{lockout_minutes} without
 checking the password, and \code{login_locked} is shown. Unknown emails
 are counted and answered exactly like wrong passwords. Use
 \code{max_login_failures = Inf} to disable.}
+
+\item{max_resends}{Maximum "Resend" clicks per login attempt; one more sends
+the user back to the login screen with \code{too_many_attempts}.}
+
+\item{max_sends, send_window_minutes}{At most \code{max_sends} 2FA codes are
+delivered to the same user within \code{send_window_minutes} (counted in
+the database, across sessions). Beyond that the user goes back to the login
+screen with \code{login_locked} until the window frees up.}
 
 \item{messages}{Texts shown to the user and sent through Pushover: a named
 list overriding any subset of \code{\link{local_messages}()} (e.g.

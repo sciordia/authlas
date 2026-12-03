@@ -512,6 +512,12 @@ secure_app_local <- function(ui,
 #'   checking the password, and \code{login_locked} is shown. Unknown emails
 #'   are counted and answered exactly like wrong passwords. Use
 #'   \code{max_login_failures = Inf} to disable.
+#' @param max_resends Maximum "Resend" clicks per login attempt; one more sends
+#'   the user back to the login screen with \code{too_many_attempts}.
+#' @param max_sends,send_window_minutes At most \code{max_sends} 2FA codes are
+#'   delivered to the same user within \code{send_window_minutes} (counted in
+#'   the database, across sessions). Beyond that the user goes back to the login
+#'   screen with \code{login_locked} until the window frees up.
 #' @param messages Texts shown to the user and sent through Pushover: a named
 #'   list overriding any subset of \code{\link{local_messages}()} (e.g.
 #'   \code{list(invalid_credentials = "Wrong email or password.")}). Unknown
@@ -534,6 +540,9 @@ secure_server_local <- function(check_credentials,
                                 timeout = 15,
                                 max_login_failures = 5,
                                 lockout_minutes = 15,
+                                max_resends = 3,
+                                max_sends = 5,
+                                send_window_minutes = 15,
                                 messages = NULL,
                                 session = shiny::getDefaultReactiveDomain()) {
   if (is.null(pushover_title)) pushover_title <- "C\u00f3digo de acceso"
@@ -564,7 +573,8 @@ secure_server_local <- function(check_credentials,
   })
 
   user_info_rv <- reactiveValues(result = FALSE, user = NULL, user_info = NULL)
-  rv <- reactiveValues(stage = "login", error = NULL, pending = NULL, pending_ttl = NULL)
+  rv <- reactiveValues(stage = "login", error = NULL, pending = NULL, pending_ttl = NULL,
+                       resends = 0L)
 
   # Populate user info once a valid session token is present (after reload).
   observe({
@@ -594,10 +604,29 @@ secure_server_local <- function(check_credentials,
     session$reload()
   }
 
+  # Issue and deliver a new code. Returns "ok", "failed", or "limit" (the user
+  # already got max_sends codes within send_window_minutes; attr "until" = when
+  # the oldest of them leaves the window).
+  send_window_sec <- send_window_minutes * 60
   start_2fa <- function(user_id) {
+    recent <- with_con(db, function(con) db_recent_sends(con, user_id, send_window_sec))
+    if (length(recent) >= max_sends) {
+      return(structure("limit", until = recent[length(recent) - max_sends + 1] + send_window_sec))
+    }
     code <- generate_2fa_code()
     with_con(db, function(con) db_set_twofa(con, user_id, hash_password(code)))
-    send_2fa(db, user_id, code, pushover_app_token, pushover_title, msg$pushover_message)
+    ok <- isTRUE(send_2fa(db, user_id, code, pushover_app_token, pushover_title,
+                          msg$pushover_message))
+    if (ok) with_con(db, function(con) db_record_send(con, user_id))
+    if (ok) "ok" else "failed"
+  }
+
+  # Back to the login screen, dropping the pending 2FA challenge.
+  back_to_login <- function(error) {
+    rv$error <- error
+    rv$stage <- "login"
+    rv$pending <- NULL
+    rv$resends <- 0L
   }
 
   # Bring databases created by older versions up to date (new columns/tables).
@@ -678,9 +707,15 @@ secure_server_local <- function(check_credentials,
 
     if (remembered) {
       finish_login(res$user_info)
-    } else if (start_2fa(uid)) {
+      return()
+    }
+    sent <- start_2fa(uid)
+    if (identical(as.vector(sent), "ok")) {
       rv$error <- NULL
+      rv$resends <- 0L
       rv$stage <- "twofa"
+    } else if (identical(as.vector(sent), "limit")) {
+      back_to_login(locked_message(attr(sent, "until")))
     } else {
       rv$error <- msg$send_failed
     }
@@ -738,8 +773,17 @@ secure_server_local <- function(check_credentials,
 
   observeEvent(input$sm_2fa_resend, {
     uid <- rv$pending$user_id
-    if (!is.null(uid) && start_2fa(uid)) {
+    if (is.null(uid)) { back_to_login(NULL); return() }
+    if (rv$resends >= max_resends) {
+      back_to_login(msg$too_many_attempts)
+      return()
+    }
+    sent <- start_2fa(uid)
+    if (identical(as.vector(sent), "ok")) {
+      rv$resends <- rv$resends + 1L
       rv$error <- NULL
+    } else if (identical(as.vector(sent), "limit")) {
+      back_to_login(locked_message(attr(sent, "until")))
     } else {
       rv$error <- msg$resend_failed
     }

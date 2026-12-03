@@ -42,6 +42,18 @@ db_ensure_user_settings <- function(con) {
   DBI::dbExecute(con, "ALTER TABLE users ADD COLUMN IF NOT EXISTS twofa_enabled BOOLEAN")
   DBI::dbExecute(con, "ALTER TABLE users ADD COLUMN IF NOT EXISTS device_ttl_hours DOUBLE")
   db_create_login_attempts(con)
+  db_create_twofa_sends(con)
+  invisible(TRUE)
+}
+
+# One row per delivered 2FA code, to cap the sends per user in a time window
+# (twofa_codes only keeps the latest code).
+db_create_twofa_sends <- function(con) {
+  DBI::dbExecute(con, "
+    CREATE TABLE IF NOT EXISTS twofa_sends (
+      user_id TEXT,
+      sent_at DOUBLE
+    )")
   invisible(TRUE)
 }
 
@@ -69,7 +81,7 @@ generate_device_token <- function() {
 #'
 #' @description Create the duckdb file and the authentication tables used by the
 #'   local (server) variant: \code{users}, \code{twofa_codes},
-#'   \code{device_tokens} and \code{login_attempts}. Server-only; never used in
+#'   \code{device_tokens}, \code{login_attempts} and \code{twofa_sends}. Server-only; never used in
 #'   webR.
 #'
 #' @param dbdir Path to the duckdb file.
@@ -81,7 +93,7 @@ generate_device_token <- function() {
 create_user_db <- function(dbdir, overwrite = FALSE) {
   with_con(dbdir, function(con) {
     if (isTRUE(overwrite)) {
-      for (tb in c("users", "twofa_codes", "device_tokens", "login_attempts")) {
+      for (tb in c("users", "twofa_codes", "device_tokens", "login_attempts", "twofa_sends")) {
         DBI::dbExecute(con, sprintf("DROP TABLE IF EXISTS %s", tb))
       }
     }
@@ -108,6 +120,7 @@ create_user_db <- function(dbdir, overwrite = FALSE) {
         consumed BOOLEAN
       )")
     db_create_login_attempts(con)
+    db_create_twofa_sends(con)
     DBI::dbExecute(con, "
       CREATE TABLE IF NOT EXISTS device_tokens (
         device_token TEXT PRIMARY KEY,
@@ -271,6 +284,23 @@ db_check_device <- function(con, device_token) {
   DBI::dbExecute(con, "UPDATE device_tokens SET last_used_at = ? WHERE device_token = ?",
                  params = list(now_epoch(), device_token))
   res$user_id[1]
+}
+
+# --- 2FA send limits ---------------------------------------------------------
+
+# Send times (epoch seconds) of the codes delivered to `user_id` within the last
+# `window_sec`, oldest first. Older rows are purged.
+db_recent_sends <- function(con, user_id, window_sec) {
+  since <- now_epoch() - window_sec
+  DBI::dbExecute(con, "DELETE FROM twofa_sends WHERE sent_at < ?", params = list(since))
+  DBI::dbGetQuery(con, "SELECT sent_at FROM twofa_sends WHERE user_id = ? ORDER BY sent_at",
+                  params = list(user_id))$sent_at
+}
+
+db_record_send <- function(con, user_id) {
+  DBI::dbExecute(con, "INSERT INTO twofa_sends (user_id, sent_at) VALUES (?, ?)",
+                 params = list(user_id, now_epoch()))
+  invisible(TRUE)
 }
 
 # --- login throttling -------------------------------------------------------
