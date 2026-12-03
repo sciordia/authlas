@@ -1,5 +1,7 @@
 # authlas
 
+[![r-universe](https://sciordia.r-universe.dev/badges/authlas)](https://sciordia.r-universe.dev/authlas)
+
 Authentication and access container for Shiny apps, with two deployment variants
 that share one package. All authentication UI is built with
 [muiMaterial](https://felixluginbuhl.com/muiMaterial/) (Material UI).
@@ -27,8 +29,31 @@ the examples below) rather than `fluidPage()`.
 
 ## Install
 
+Binaries of the latest release are published on
+[r-universe](https://sciordia.r-universe.dev/authlas):
+
 ```r
-remotes::install_local("path/to/authlas")
+install.packages("authlas",
+                 repos = c("https://sciordia.r-universe.dev", "https://cloud.r-project.org"))
+```
+
+In webR (WebAssembly), for the external variant:
+
+```r
+install.packages("authlas",
+                 repos = c("https://sciordia.r-universe.dev", "https://repo.r-wasm.org"))
+```
+
+To pin an exact version (e.g. in a Dockerfile), install a tag from GitHub:
+
+```r
+remotes::install_github("sciordia/authlas@v0.7.0")
+```
+
+The local / server variant also needs its `Suggests`:
+
+```r
+install.packages(c("DBI", "duckdb", "sodium", "openssl", "pushoverr"))
 ```
 
 ## Variant 1 — webR / external
