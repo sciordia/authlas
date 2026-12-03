@@ -124,3 +124,22 @@ test_that("db_connect() keeps duckdb >= 2.0 away from the shared ~/.duckdb", {
   expect_true(DBI::dbIsValid(con))
   expect_identical(DBI::dbGetQuery(con, "SELECT 42 AS x")$x, 42L)
 })
+
+test_that("expired device tokens are purged when a device is added or checked", {
+  skip_if_no_db()
+  withr::local_envvar(AUTHLAS_KEY = "test-master-key-123")
+  dbf <- seed_db()
+  con <- db_connect(dbf)
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  uid <- db_get_user(con, "sergio@example.org")$user_id
+  n_dev <- function() DBI::dbGetQuery(con, "SELECT count(*) n FROM device_tokens")$n
+
+  old1 <- db_add_device(con, uid, 24); old2 <- db_add_device(con, uid, 24)
+  DBI::dbExecute(con, "UPDATE device_tokens SET expires_at = 1")      # both expired
+  live <- db_add_device(con, uid, 24)                                  # add purges
+  expect_equal(n_dev(), 1)
+
+  DBI::dbExecute(con, "UPDATE device_tokens SET expires_at = 1")
+  db_check_device(con, "some-other-token")                             # login check purges
+  expect_equal(n_dev(), 0)
+})

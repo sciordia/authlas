@@ -293,7 +293,14 @@ db_consume_twofa <- function(con, user_id) {
   invisible(TRUE)
 }
 
+# Delete every expired device token (they would otherwise stay until the same
+# token was presented again).
+db_purge_devices <- function(con) {
+  DBI::dbExecute(con, "DELETE FROM device_tokens WHERE expires_at < ?", params = list(now_epoch()))
+}
+
 db_add_device <- function(con, user_id, ttl_hours = 24) {
+  db_purge_devices(con)
   token <- generate_device_token()
   ts <- now_epoch()
   DBI::dbExecute(
@@ -308,6 +315,7 @@ db_add_device <- function(con, user_id, ttl_hours = 24) {
 # last_used_at), otherwise NULL.
 db_check_device <- function(con, device_token) {
   if (is.null(device_token) || !nzchar(device_token)) return(NULL)
+  db_purge_devices(con)
   res <- DBI::dbGetQuery(con, "SELECT * FROM device_tokens WHERE device_token = ?", params = list(device_token))
   if (nrow(res) == 0) return(NULL)
   if (res$expires_at[1] < now_epoch()) {
