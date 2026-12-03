@@ -1,3 +1,68 @@
+# authlas 0.6.0
+
+Security and robustness review. Existing databases keep working without manual
+migration: new tables and columns are added automatically the first time a
+process uses the database.
+
+## Upgrade notes
+
+* **Remembered devices must pass 2FA once more.** Device tokens are now stored
+  hashed; the clear-text tokens of earlier versions can no longer match a cookie
+  and are deleted when the database is migrated.
+* An idle session of a self-refreshing app (`invalidateLater`, `reactivePoll`)
+  now times out as configured; before, every refresh renewed it.
+* `add_user()` stores emails trimmed and in lower case, and refuses an email that
+  differs from an existing one only in case.
+* `send_2fa()` (internal) now warns when a code cannot be delivered.
+
+## Security
+
+* Session tokens come from a cryptographic generator (`openssl::rand_bytes()`)
+  instead of `sample()`, which was predictable and affected by `set.seed()`.
+  Without openssl (webR) a fallback independent of the app's seed is used.
+* **Password throttling:** after `max_login_failures` (default 5) failures for an
+  email (new `login_attempts` table, so it survives reloads and sessions) or in a
+  session, logins are refused for `lockout_minutes` (default 15) without hashing.
+  The response is the same for unknown emails, which are verified against a
+  dummy Argon2id hash so timing does not reveal which accounts exist. New
+  message `login_locked`.
+* **2FA limits:** at most `max_resends` (default 3) resends per login and
+  `max_sends` (default 5) codes per user within `send_window_minutes`
+  (default 15; new `twofa_sends` table). Beyond them the user returns to the login
+  screen.
+* **Revocation closes open sessions:** a session whose token is removed is sent
+  back to the access page (at once via `revoke_sessions()`, otherwise within
+  30 s), whatever the timeout setting.
+* Device cookie: scoped to the app's path instead of `/`, `Secure` over https,
+  configurable name (`secure_app_local(device_cookie = )`); the database stores
+  the SHA-256 of the device token (new `hashed` column).
+
+## Features
+
+* `revoke_sessions(user_id, except = NULL)` and `current_token(session)`.
+* User management without SQL: `get_user()`, `set_password()` (revokes the
+  user's other sessions by default), `set_role()`, `set_twofa()`,
+  `count_devices()`, `forget_devices()`, `delete_user()`.
+* `logout_button = FALSE` in `secure_app_local()` / `secure_app_external()` hides
+  the floating logout button; `logout(session)` does what the button does.
+
+## Bug fixes and efficiency
+
+* `timeout.js` counts only real user activity (mouse, keyboard, wheel, scroll,
+  touch), at most one notice every 15 s on the same `.shinymanager_timeout`
+  input. Shiny's internal events no longer renew the session nor send a message
+  per recalculated output. The unused `Object.assign` polyfill is gone.
+* authlas scripts and styles are served from versioned URLs, so browsers do not
+  keep running cached copies after an upgrade.
+* Session tokens are freed: `remove()` clears all of their data, a session's
+  token is removed when the session ends (except with `keep_token = TRUE`), and
+  invalid or repeated tokens are no longer recorded on every page load.
+* The schema migration runs once per process and database instead of on every
+  user lookup (two `ALTER TABLE` per login and per 2FA send).
+* Expired device tokens are purged when a device is added or checked.
+* `send_2fa()` reports why Pushover failed (app token, user key and code
+  redacted).
+
 # authlas 0.5.0
 
 ## Features
