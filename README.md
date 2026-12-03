@@ -138,9 +138,12 @@ shinyApp(ui, server)
 ```
 
 - **Passwords** are hashed one-way with Argon2id (`sodium`).
-- **Pushover user keys** are encrypted (reversible, AES-CBC via `openssl`) with the
-  master key from the `AUTHLAS_KEY` environment variable (the legacy
-  `SHINYMANAGER_KEY` is still honored as a fallback).
+- **Pushover user keys** are encrypted with authenticated encryption (libsodium
+  secretbox, XSalsa20-Poly1305, via `sodium`) under the master key from the
+  `AUTHLAS_KEY` environment variable (the legacy `SHINYMANAGER_KEY` is still
+  honored as a fallback). Keys stored by authlas < 0.6 (AES-CBC) are still read,
+  and are rewritten in the new format after the first successful 2FA send;
+  `reencrypt_secrets(db)` rewrites all of them at once.
 - Set `PUSHOVER_APP` to your Pushover application (API) token.
 
 ### Custom screens and messages
@@ -249,7 +252,7 @@ get_user(); set_password(); set_role(); set_twofa(); delete_user()
 count_devices(); forget_devices()
 local_login_ui(); local_twofa_ui(); local_twofa_cells(); local_twofa_timer()
 local_centered(); local_messages()
-hash_password(); verify_password(); encrypt_secret(); decrypt_secret()
+hash_password(); verify_password(); encrypt_secret(); decrypt_secret(); reencrypt_secrets()
 
 # Shared
 logout(); revoke_sessions(); current_token()

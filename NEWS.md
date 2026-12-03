@@ -33,6 +33,12 @@ process uses the database.
 * **Revocation closes open sessions:** a session whose token is removed is sent
   back to the access page (at once via `revoke_sessions()`, otherwise within
   30 s), whatever the timeout setting.
+* Pushover user keys are stored with authenticated encryption (libsodium
+  secretbox, XSalsa20-Poly1305) instead of unauthenticated AES-CBC: a tampered
+  value or a wrong `AUTHLAS_KEY` is now an error instead of garbage. Keys in the
+  old format are still read, are rewritten in the new one after the first
+  successful 2FA send, and `reencrypt_secrets(db)` rewrites them all at once
+  (run it with the same `AUTHLAS_KEY` they were encrypted with).
 * Device cookie: scoped to the app's path instead of `/`, `Secure` over https,
   configurable name (`secure_app_local(device_cookie = )`); the database stores
   the SHA-256 of the device token (new `hashed` column).

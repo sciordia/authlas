@@ -134,7 +134,9 @@ like the external variant's `user_info`; the per-user policy fields (`twofa_enab
   `set_password()`, `set_role()`, `set_twofa()`, `count_devices()`, `forget_devices()`,
   `delete_user()` (`user` = user_id or email; `db_find_user()`).
 - `R/crypto.R` — `hash_password()`/`verify_password()` (Argon2id via `sodium`),
-  `encrypt_secret()`/`decrypt_secret()` (AES-CBC via `openssl`, key from `AUTHLAS_KEY`),
+  `encrypt_secret()`/`decrypt_secret()` (authenticated libsodium secretbox, `"v2:nonce:ct"`; the
+  key is derived from `AUTHLAS_KEY` by `sm_master_key("secretbox")`; legacy `"iv:ct"` AES-CBC
+  values are still decrypted and are upgraded by `send_2fa()` / `reencrypt_secrets()`),
   `generate_2fa_code()`. Password = one-way hash; Pushover key = reversible encryption.
 
 ### Session token manager (`R/tokens.R`)

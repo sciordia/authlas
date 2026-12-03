@@ -390,12 +390,24 @@ send_2fa <- function(db, user_id, code, pushover_app_token,
             call. = FALSE)
     return(FALSE)
   }
-  user_key <- decrypt_secret(row$pushover_user_key_enc)
+  user_key <- tryCatch(decrypt_secret(row$pushover_user_key_enc), error = function(e) {
+    warning(sprintf("authlas: 2FA code not sent to %s: %s", row$email, conditionMessage(e)),
+            call. = FALSE)
+    NULL
+  })
+  if (is.null(user_key)) return(FALSE)
   tryCatch({
     pushoverr::pushover(
       message = fill_msg(message, "%s", code),
       title = title, user = user_key, app = pushover_app_token
     )
+    # A key in the pre-0.6 format just proved correct: store it in the current one.
+    if (is_legacy_secret(row$pushover_user_key_enc)) {
+      try(with_con(db, function(con) {
+        DBI::dbExecute(con, "UPDATE users SET pushover_user_key_enc = ? WHERE user_id = ?",
+                       params = list(encrypt_secret(user_key), user_id))
+      }), silent = TRUE)
+    }
     TRUE
   }, error = function(e) {
     warning(sprintf("authlas: Pushover could not deliver the 2FA code to %s: %s",

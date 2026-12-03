@@ -179,3 +179,33 @@ test_that("send_2fa() reports why Pushover failed, without secrets", {
                  "has no Pushover key")
   expect_warning(send_2fa(dbf, "no-such-id", "1", "t"), "unknown user")
 })
+
+test_that("send_2fa() upgrades a legacy key after a successful send", {
+  skip_if_no_db()
+  skip_if_not_installed("pushoverr")
+  withr::local_envvar(AUTHLAS_KEY = "test-master-key-123")
+  dbf <- seed_db()
+  uid <- get_user(dbf, "sergio@example.org")$user_id
+  key <- openssl::sha256(charToRaw("test-master-key-123")); iv <- openssl::rand_bytes(16)
+  legacy <- paste(openssl::base64_encode(iv),
+                  openssl::base64_encode(openssl::aes_cbc_encrypt(charToRaw("uLegacy-1"), key = key, iv = iv)),
+                  sep = ":")
+  stored <- function() with_con(dbf, function(con) DBI::dbGetQuery(con,
+    "SELECT pushover_user_key_enc AS k FROM users WHERE user_id = ?", params = list(uid))$k)
+  with_con(dbf, function(con) DBI::dbExecute(con,
+    "UPDATE users SET pushover_user_key_enc = ? WHERE user_id = ?", params = list(legacy, uid)))
+
+  sent_to <- NULL
+  local_mocked_bindings(pushover = function(..., user) { sent_to <<- user; invisible(NULL) },
+                        .package = "pushoverr")
+  expect_true(send_2fa(dbf, uid, "123456", "APP"))
+  expect_identical(sent_to, "uLegacy-1")
+  expect_false(is_legacy_secret(stored()))
+  expect_identical(decrypt_secret(stored()), "uLegacy-1")
+
+  # a key that cannot be decrypted (other master key) -> warning, no send
+  withr::local_envvar(AUTHLAS_KEY = "another-key")
+  sent_to <- NULL
+  expect_warning(ok <- send_2fa(dbf, uid, "123456", "APP"), "code not sent to sergio@example.org")
+  expect_false(ok); expect_null(sent_to)
+})
