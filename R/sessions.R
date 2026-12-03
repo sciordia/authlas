@@ -93,19 +93,32 @@ logout <- function(session = shiny::getDefaultReactiveDomain()) {
   invisible(NULL)
 }
 
+# Tell the browser to show / hide the "your session is about to end" dialog
+# (handled by timeout.js).
+send_timeout_message <- function(session, type, msg = list()) {
+  session$sendCustomMessage(type, msg)
+}
+
 # Watch an authenticated session: inactivity timeout (if `timeout` > 0) and
 # revocation (always). `token_start` is the token the session was opened with;
 # with `remove_on_end` it is forgotten when the session ends (tab closed without
 # logging out): it is single-use, so it could not be reused anyway.
+# `warning` minutes before the inactivity timeout (0 = never; at most half the
+# timeout, so it never appears right after a renewal) the browser shows
+# a dialog with `texts()` (list(text = "... %s seconds ...", button = "...")).
 # Returns an environment whose `closing` flag the caller sets when it ends the
 # session itself (logout), so the watcher does not reload on top of it.
-watch_session <- function(session, token_start, timeout, remove_on_end = TRUE) {
+watch_session <- function(session, token_start, timeout, remove_on_end = TRUE,
+                          warning = 0, texts = NULL) {
   state <- new.env(parent = emptyenv())
   state$closing <- FALSE
+  state$warned <- FALSE
   input <- session$input
   if (!is.null(token_start) && .tok$is_valid_server(token_start)) {
     session$userData$authlas_token <- token_start
   }
+  warn_sec <- if (timeout > 0 && is.numeric(warning) && length(warning) == 1 &&
+                  !is.na(warning) && warning > 0) min(warning, timeout / 2) * 60 else 0
 
   current <- function() getToken(session = session) %||% token_start
 
@@ -121,28 +134,62 @@ watch_session <- function(session, token_start, timeout, remove_on_end = TRUE) {
     session$reload()
   }
 
+  show_warning <- function(seconds) {
+    txt <- if (is.function(texts)) texts() else texts
+    send_timeout_message(session, "authlas_timeout_warning", list(
+      seconds = max(0, floor(seconds)),
+      text = txt$text %||% "Your session will end in %s seconds due to inactivity.",
+      button = txt$button %||% "Continue"
+    ))
+    state$warned <- TRUE
+  }
+  hide_warning <- function() {
+    if (isTRUE(state$warned)) send_timeout_message(session, "authlas_timeout_hide")
+    state$warned <- FALSE
+  }
+
   if (timeout > 0) {
     observeEvent(input$.shinymanager_timeout, {
       token <- current()
-      if (!state$closing && !is.null(token) && !.tok$is_valid_timeout(token, update = TRUE)) {
+      if (state$closing || is.null(token)) return()
+      if (!.tok$is_valid_timeout(token, update = TRUE)) {
         close_session(token = token)
+      } else {
+        hide_warning()
       }
     })
   }
 
-  observe({
-    revocation_signal()()            # immediate reaction to revoke_sessions()
-    invalidateLater(30000, session)  # fallback for any other removal
+  # One check of the session; returns the milliseconds until the next one: at
+  # most 30 s, sooner when the warning or the timeout is due before that.
+  check <- function() {
     token <- current()
-    if (state$closing || is.null(token)) return()
+    if (state$closing || is.null(token)) return(30000)
     # Only sessions that were opened with a token are watched; the login page
     # session (no token yet) is left alone.
-    if (is.null(session$userData$authlas_token)) return()
+    if (is.null(session$userData$authlas_token)) return(30000)
     if (!.tok$is_valid_server(token)) {
       close_session(remove = FALSE)
-    } else if (timeout > 0 && !.tok$is_valid_timeout(token, update = FALSE)) {
-      close_session(token = token)
+      return(30000)
     }
+    if (timeout <= 0) return(30000)
+    left <- .tok$time_left(token)
+    if (left <= 0 || !.tok$is_valid_timeout(token, update = FALSE)) {
+      close_session(token = token)
+      return(30000)
+    }
+    if (warn_sec > 0 && left <= warn_sec) {
+      if (!state$warned) show_warning(left)
+      return(left * 1000 + 500)
+    }
+    if (warn_sec > 0) hide_warning()
+    min(30000, (left - warn_sec) * 1000 + 500)
+  }
+
+  observe({
+    revocation_signal()()            # immediate reaction to revoke_sessions()
+    delay <- check()
+    invalidateLater(max(1000, min(30000, ceiling(delay))), session)
   })
 
   state$close <- close_session

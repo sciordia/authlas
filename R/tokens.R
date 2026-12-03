@@ -109,6 +109,19 @@ random_token <- function(n_bytes = 32L) {
     reset_count = function(token) {
       private$tokens_count <- setdiff(private$tokens_count, token)
     },
+    # Seconds left before `token` times out for inactivity (Inf without timeout).
+    time_left = function(token) {
+      datetime <- private$tokens_user[[token]]$shinymanager_datetime
+      if (is.null(datetime) || private$timeout <= 0) return(Inf)
+      private$timeout * 60 - as.numeric(difftime(Sys.time(), datetime, units = "secs"))
+    },
+    # Set the last-activity time of `token` (renewal; also used by tests).
+    set_activity = function(token, time = Sys.time()) {
+      if (!is.null(private$tokens_user[[token]])) {
+        private$tokens_user[[token]]$shinymanager_datetime <- time
+      }
+      invisible(self)
+    },
     set_timeout = function(timeout) {
       private$timeout <- timeout
       invisible()

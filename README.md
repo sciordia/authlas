@@ -223,6 +223,12 @@ activity on the page (mouse, keyboard, wheel, scroll, touch). Automatic refreshe
 (`invalidateLater`, `reactivePoll`, outputs recalculating) do not count, so an idle
 tab of a self-refreshing app does expire.
 
+One minute before (`timeout_warning = 1`; `0` disables it) a dialog counts down
+the seconds left with a button that keeps the session open; any activity on the
+page does the same. Its texts are `timeout_warning` / `timeout_continue` in
+`local_messages()` for the local variant, and follow `language` in the external
+one.
+
 ## Logout
 
 Both variants render a floating logout button (`fab_button()`) that removes the

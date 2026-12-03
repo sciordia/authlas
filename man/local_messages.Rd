@@ -23,6 +23,11 @@ local_messages(...)
     \code{\%d} is replaced by the number.}
   \item{\code{pushover_message}}{Body of the Pushover notification;
     \code{\%s} is replaced by the code (must be present).}
+  \item{\code{timeout_warning}}{Dialog shown \code{timeout_warning}
+    minutes before the inactivity timeout; \code{\%s} is replaced by the
+    seconds left (counting down).}
+  \item{\code{timeout_continue}}{Button of that dialog that keeps the
+    session open.}
 }}
 }
 \value{

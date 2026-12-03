@@ -325,6 +325,11 @@ check_screen_ids <- function(screen, ids, arg) {
 #'       \code{\%d} is replaced by the number.}
 #'     \item{\code{pushover_message}}{Body of the Pushover notification;
 #'       \code{\%s} is replaced by the code (must be present).}
+#'     \item{\code{timeout_warning}}{Dialog shown \code{timeout_warning}
+#'       minutes before the inactivity timeout; \code{\%s} is replaced by the
+#'       seconds left (counting down).}
+#'     \item{\code{timeout_continue}}{Button of that dialog that keeps the
+#'       session open.}
 #'   }
 #'
 #' @return A named list with every message.
@@ -345,7 +350,9 @@ local_messages <- function(...) {
     code_expired = "El c\u00f3digo ha caducado. Pulsa Reenviar.",
     wrong_code_one = "C\u00f3digo incorrecto. Te queda 1 intento.",
     wrong_code_many = "C\u00f3digo incorrecto. Te quedan %d intentos.",
-    pushover_message = "Tu c\u00f3digo de acceso es: %s"
+    pushover_message = "Tu c\u00f3digo de acceso es: %s",
+    timeout_warning = "Tu sesi\u00f3n se cerrar\u00e1 por inactividad en %s segundos.",
+    timeout_continue = "Seguir"
   )
   over <- list(...)
   # Allow local_messages(list(...)) as well as local_messages(a = , b = ).
@@ -567,6 +574,11 @@ secure_app_local <- function(ui,
 #'   delivered to the same user within \code{send_window_minutes} (counted in
 #'   the database, across sessions). Beyond that the user goes back to the login
 #'   screen with \code{login_locked} until the window frees up.
+#' @param timeout_warning Minutes before the inactivity timeout at which a
+#'   dialog warns that the session is about to end, with a button
+#'   (\code{timeout_continue}) that keeps it open; any real activity on the page
+#'   does the same. At most half of \code{timeout}. 0 disables the warning. Texts: \code{timeout_warning} and
+#'   \code{timeout_continue} in \code{\link{local_messages}()}.
 #' @param messages Texts shown to the user and sent through Pushover: a named
 #'   list overriding any subset of \code{\link{local_messages}()} (e.g.
 #'   \code{list(invalid_credentials = "Wrong email or password.")}). Unknown
@@ -592,6 +604,7 @@ secure_server_local <- function(check_credentials,
                                 max_resends = 3,
                                 max_sends = 5,
                                 send_window_minutes = 15,
+                                timeout_warning = 1,
                                 messages = NULL,
                                 session = shiny::getDefaultReactiveDomain()) {
   if (is.null(pushover_title)) pushover_title <- "C\u00f3digo de acceso"
@@ -843,7 +856,8 @@ secure_server_local <- function(check_credentials,
 
   # Inactivity timeout and revocation (shared with the external variant).
   .tok$set_timeout(timeout)
-  watcher <- watch_session(session, token_start, timeout)
+  watcher <- watch_session(session, token_start, timeout, warning = timeout_warning,
+                           texts = list(text = msg$timeout_warning, button = msg$timeout_continue))
 
   # Logout (floating button, or logout(session) from the app).
   session$userData$authlas_logout <- function() {

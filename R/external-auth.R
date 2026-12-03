@@ -44,6 +44,13 @@
 #'   (needed by \code{muiMaterial::Icon()} ligatures in custom screens).
 #'   \code{useFontRoboto} defaults to \code{TRUE}; \code{suppressBootstrap}
 #'   cannot be changed.
+#' @param timeout_warning Minutes before the inactivity timeout at which a
+#'   dialog warns that the session is about to end, with a "Continue" button
+#'   that keeps it open; any real activity on the page does the same. At
+#'   most half of \code{timeout}. 0
+#'   disables the warning. The texts follow \code{language} (labels
+#'   \code{"Your session will end in \%s seconds due to inactivity."} and
+#'   \code{"Continue"}, see \code{\link{set_labels}}).
 #' @param keep_token Logical, keep the token used to authenticate in the URL.
 #' @param session Shiny session.
 #'
@@ -183,6 +190,7 @@ secure_server_external <- function(check_credentials = check_credentials_externa
                                    logout_url = NULL,
                                    logout_callback = NULL,
                                    timeout = 15,
+                                   timeout_warning = 1,
                                    keep_token = FALSE,
                                    session = shiny::getDefaultReactiveDomain()) {
   session$setBookmarkExclude(c(session$getBookmarkExclude(),
@@ -243,7 +251,12 @@ secure_server_external <- function(check_credentials = check_credentials_externa
   # With keep_token the URL token is reused on reload, so it must survive the
   # end of this session.
   watcher <- watch_session(session, token_start, timeout,
-                           remove_on_end = !isTRUE(keep_token))
+                           remove_on_end = !isTRUE(keep_token),
+                           warning = timeout_warning,
+                           texts = function() list(
+                             text = isolate(lan())$get(TIMEOUT_WARNING_LABEL),
+                             button = isolate(lan())$get("Continue")
+                           ))
 
   # Logout (floating button, or logout(session) from the app).
   session$userData$authlas_logout <- function() {

@@ -153,7 +153,9 @@ with a seed-independent fallback when openssl is missing, e.g. webR), `add()`, `
 `input$.shinymanager_timeout`, closes the session when its token is no longer valid (every 30 s,
 and at once when `revoke_sessions()` bumps the process-wide `revocation_signal()` — a `reactiveVal`
 created with `withReactiveDomain(NULL, ...)` so it outlives sessions), and removes the token when
-the session ends (not with external `keep_token = TRUE`). Exported: `revoke_sessions()`,
+the session ends (not with external `keep_token = TRUE`). With `timeout_warning` > 0 it sends
+`authlas_timeout_warning` / `authlas_timeout_hide` (via `send_timeout_message()`, mocked in tests)
+and schedules its next check for the warning or the deadline (`.tok$time_left()`). Exported: `revoke_sessions()`,
 `current_token()`, `logout()` (calls the `session$userData$authlas_logout` closure each server
 registers; the floating button's observer calls the same closure). Process-wide state lives in
 `.authlas_state` (`R/utils.R`).
@@ -178,7 +180,7 @@ unused since the classic login UI was removed.
 - `R/onLoad.R` — `.onLoad()` registers `inst/assets/` as the Shiny resource path `"authlas"`,
   so any file added there is served under `authlas/...` automatically.
 - `inst/assets/` — `styles-auth.css`, `timeout.js` (reports only real DOM activity, at most every
-  15 s, on `.shinymanager_timeout`), the `fab-button/` SCSS+CSS, the readable Bootstrap theme,
+  15 s, on `.shinymanager_timeout`; draws the plain-DOM pre-timeout warning dialog), the `fab-button/` SCSS+CSS, the readable Bootstrap theme,
   Raleway fonts, plus the server-variant assets `styles-local.css`, `twofa.js` (six-cell widget →
   `input$sm_2fa_code`), `login-submit.js` and `device-cookie.js`. Scripts/styles are injected with
   `sm_auth_dependency()` / `sm_timeout_dependency()` (`src = file`, so Shiny serves them under a

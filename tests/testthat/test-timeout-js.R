@@ -32,3 +32,10 @@ test_that("authlas scripts are served from versioned URLs", {
   expect_null(auth$src$href)
   expect_true(all(file.exists(file.path(auth$src$file, unlist(auth$script)))))
 })
+
+test_that("timeout.js handles the warning dialog messages", {
+  js <- paste(readLines(system.file("assets", "timeout.js", package = "authlas")), collapse = "\n")
+  expect_match(js, "addCustomMessageHandler('authlas_timeout_warning'", fixed = TRUE)
+  expect_match(js, "addCustomMessageHandler('authlas_timeout_hide'", fixed = TRUE)
+  expect_match(js, "role', 'alertdialog'", fixed = TRUE)
+})

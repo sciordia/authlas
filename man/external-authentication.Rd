@@ -31,6 +31,7 @@ secure_server_external(
   logout_url = NULL,
   logout_callback = NULL,
   timeout = 15,
+  timeout_warning = 1,
   keep_token = FALSE,
   session = shiny::getDefaultReactiveDomain()
 )
@@ -91,6 +92,14 @@ token. For Auth0 this is usually the \code{/v2/logout} URL.}
 \item{logout_callback}{Name of a JavaScript function on \code{window} to call
 after shinymanager removes its local token. Used when Auth0 logout is handled
 by the browser SDK.}
+
+\item{timeout_warning}{Minutes before the inactivity timeout at which a
+dialog warns that the session is about to end, with a "Continue" button
+that keeps it open; any real activity on the page does the same. At
+most half of \code{timeout}. 0
+disables the warning. The texts follow \code{language} (labels
+\code{"Your session will end in \%s seconds due to inactivity."} and
+\code{"Continue"}, see \code{\link{set_labels}}).}
 
 \item{keep_token}{Logical, keep the token used to authenticate in the URL.}
 

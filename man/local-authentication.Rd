@@ -38,6 +38,7 @@ secure_server_local(
   max_resends = 3,
   max_sends = 5,
   send_window_minutes = 15,
+  timeout_warning = 1,
   messages = NULL,
   session = shiny::getDefaultReactiveDomain()
 )
@@ -125,6 +126,12 @@ the user back to the login screen with \code{too_many_attempts}.}
 delivered to the same user within \code{send_window_minutes} (counted in
 the database, across sessions). Beyond that the user goes back to the login
 screen with \code{login_locked} until the window frees up.}
+
+\item{timeout_warning}{Minutes before the inactivity timeout at which a
+dialog warns that the session is about to end, with a button
+(\code{timeout_continue}) that keeps it open; any real activity on the page
+does the same. At most half of \code{timeout}. 0 disables the warning. Texts: \code{timeout_warning} and
+\code{timeout_continue} in \code{\link{local_messages}()}.}
 
 \item{messages}{Texts shown to the user and sent through Pushover: a named
 list overriding any subset of \code{\link{local_messages}()} (e.g.

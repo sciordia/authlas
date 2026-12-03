@@ -49,6 +49,12 @@ process uses the database.
 * User management without SQL: `get_user()`, `set_password()` (revokes the
   user's other sessions by default), `set_role()`, `set_twofa()`,
   `count_devices()`, `forget_devices()`, `delete_user()`.
+* Warning before the inactivity timeout: `timeout_warning` minutes before it
+  (default 1, at most half the timeout; 0 disables) a dialog counts down the seconds left, with a button
+  that keeps the session open (any activity does the same). New messages
+  `timeout_warning` and `timeout_continue` in `local_messages()`; labels in the
+  11 languages for the external variant. The session check is now scheduled for
+  the warning and the deadline instead of every 30 s, so sessions close on time.
 * `logout_button = FALSE` in `secure_app_local()` / `secure_app_external()` hides
   the floating logout button; `logout(session)` does what the button does.
 
