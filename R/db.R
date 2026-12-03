@@ -27,20 +27,87 @@ db_connect <- function(dbdir) {
 
 with_con <- function(x, fn) {
   require_pkg("DBI"); require_pkg("duckdb")
-  if (inherits(x, "DBIConnection")) return(fn(x))
+  if (inherits(x, "DBIConnection")) {
+    db_migrate_once(x, db_key(x))
+    return(fn(x))
+  }
   con <- db_connect(x)
   on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  db_migrate_once(con, db_key(x))
   fn(con)
+}
+
+# Identity of a database for the once-per-process migration: the normalized
+# file path (from a path or a duckdb connection). NULL when there is none (e.g.
+# in-memory databases, which are fresh on every connection).
+db_key <- function(x) {
+  path <- if (inherits(x, "DBIConnection")) {
+    tryCatch(x@driver@dbdir, error = function(e) NULL)
+  } else {
+    x
+  }
+  if (!is.character(path) || length(path) != 1 || is.na(path) ||
+      path %in% c("", ":memory:")) {
+    return(NULL)
+  }
+  normalizePath(path, mustWork = FALSE)
+}
+
+# Bring a database created by an older version up to date, once per process
+# and database (DDL on every query would be wasteful). Skipped, and not
+# remembered, while the users table does not exist yet (create_user_db()).
+db_migrate_once <- function(con, key) {
+  if (!is.null(key) && key %in% .authlas_state$migrated) return(invisible(FALSE))
+  if (!DBI::dbExistsTable(con, "users")) return(invisible(FALSE))
+  db_ensure_schema(con)
+  if (!is.null(key)) .authlas_state$migrated <- union(.authlas_state$migrated, key)
+  invisible(TRUE)
 }
 
 now_epoch <- function() as.numeric(Sys.time())
 
-# Add per-user auth-policy columns if they are missing, so databases created by
-# older versions keep working without being recreated. ALTER ... ADD COLUMN IF
-# NOT EXISTS is idempotent; the `users` table always exists where this is called.
-db_ensure_user_settings <- function(con) {
+# Add the columns and tables introduced after the first release, so databases
+# created by older versions keep working without being recreated. Every
+# statement is idempotent (ADD COLUMN IF NOT EXISTS / CREATE TABLE IF NOT
+# EXISTS); the `users` table always exists where this is called. Run through
+# db_migrate_once(), not on every query.
+db_ensure_schema <- function(con) {
   DBI::dbExecute(con, "ALTER TABLE users ADD COLUMN IF NOT EXISTS twofa_enabled BOOLEAN")
   DBI::dbExecute(con, "ALTER TABLE users ADD COLUMN IF NOT EXISTS device_ttl_hours DOUBLE")
+  db_create_login_attempts(con)
+  db_create_twofa_sends(con)
+  # Device tokens are stored hashed since 0.6.0 (hashed = TRUE). Older rows hold
+  # the token in clear and can no longer match a cookie: drop them (those
+  # devices go through 2FA once more).
+  if (DBI::dbExistsTable(con, "device_tokens")) {
+    DBI::dbExecute(con, "ALTER TABLE device_tokens ADD COLUMN IF NOT EXISTS hashed BOOLEAN")
+    DBI::dbExecute(con, "DELETE FROM device_tokens WHERE hashed IS NULL OR NOT hashed")
+  }
+  invisible(TRUE)
+}
+
+# One row per delivered 2FA code, to cap the sends per user in a time window
+# (twofa_codes only keeps the latest code).
+db_create_twofa_sends <- function(con) {
+  DBI::dbExecute(con, "
+    CREATE TABLE IF NOT EXISTS twofa_sends (
+      user_id TEXT,
+      sent_at DOUBLE
+    )")
+  invisible(TRUE)
+}
+
+# Failed password attempts per (normalized) email, so the lockout survives page
+# reloads and new sessions. Rows exist for unknown emails too, so the response
+# does not reveal which accounts exist.
+db_create_login_attempts <- function(con) {
+  DBI::dbExecute(con, "
+    CREATE TABLE IF NOT EXISTS login_attempts (
+      email TEXT PRIMARY KEY,
+      failures INTEGER,
+      last_failure_at DOUBLE,
+      locked_until DOUBLE
+    )")
   invisible(TRUE)
 }
 
@@ -53,8 +120,9 @@ generate_device_token <- function() {
 #' @title Create the local credentials database
 #'
 #' @description Create the duckdb file and the authentication tables used by the
-#'   local (server) variant: \code{users}, \code{twofa_codes} and
-#'   \code{device_tokens}. Server-only; never used in webR.
+#'   local (server) variant: \code{users}, \code{twofa_codes},
+#'   \code{device_tokens}, \code{login_attempts} and \code{twofa_sends}. Server-only; never used in
+#'   webR.
 #'
 #' @param dbdir Path to the duckdb file.
 #' @param overwrite If \code{TRUE}, drop existing authentication tables first.
@@ -65,7 +133,7 @@ generate_device_token <- function() {
 create_user_db <- function(dbdir, overwrite = FALSE) {
   with_con(dbdir, function(con) {
     if (isTRUE(overwrite)) {
-      for (tb in c("users", "twofa_codes", "device_tokens")) {
+      for (tb in c("users", "twofa_codes", "device_tokens", "login_attempts", "twofa_sends")) {
         DBI::dbExecute(con, sprintf("DROP TABLE IF EXISTS %s", tb))
       }
     }
@@ -82,7 +150,6 @@ create_user_db <- function(dbdir, overwrite = FALSE) {
         device_ttl_hours DOUBLE,
         created_at DOUBLE
       )")
-    db_ensure_user_settings(con)
     DBI::dbExecute(con, "
       CREATE TABLE IF NOT EXISTS twofa_codes (
         user_id TEXT PRIMARY KEY,
@@ -91,14 +158,22 @@ create_user_db <- function(dbdir, overwrite = FALSE) {
         attempts INTEGER,
         consumed BOOLEAN
       )")
+    db_create_login_attempts(con)
+    db_create_twofa_sends(con)
     DBI::dbExecute(con, "
       CREATE TABLE IF NOT EXISTS device_tokens (
         device_token TEXT PRIMARY KEY,
         user_id TEXT,
         created_at DOUBLE,
         last_used_at DOUBLE,
-        expires_at DOUBLE
+        expires_at DOUBLE,
+        hashed BOOLEAN
       )")
+    # Columns/tables added after the first release, for a pre-existing users
+    # table; then remember this database as up to date.
+    db_ensure_schema(con)
+    key <- db_key(dbdir)
+    if (!is.null(key)) .authlas_state$migrated <- union(.authlas_state$migrated, key)
   })
   invisible(dbdir)
 }
@@ -110,7 +185,8 @@ create_user_db <- function(dbdir, overwrite = FALSE) {
 #'   Server-only; never used in webR.
 #'
 #' @param dbdir Path to the duckdb file, or an open DBIConnection.
-#' @param email User email (login id, unique).
+#' @param email User email (login id, unique). Stored trimmed and in lower
+#'   case; an email that differs from an existing one only in case is refused.
 #' @param password Plain-text password (hashed before storage).
 #' @param pushover_user_key The user's Pushover user key (encrypted before
 #'   storage). Required to deliver the 2FA code.
@@ -138,10 +214,16 @@ add_user <- function(dbdir, email, password,
                      device_ttl_hours = NULL,
                      user_id = NULL) {
   if (is.null(user_id)) user_id <- generate_device_token()
+  # Stored normalized (trimmed, lower case): logins compare lower(email), so
+  # "A@x" and "a@x" must not become two accounts.
+  email <- normalize_email(email)
+  if (!nzchar(email)) stop("`email` must be a non-empty string.", call. = FALSE)
   profile_json <- if (length(profile)) as.character(jsonlite::toJSON(profile, auto_unbox = TRUE)) else NA_character_
   pk_enc <- if (is.null(pushover_user_key)) NA_character_ else encrypt_secret(pushover_user_key)
   with_con(dbdir, function(con) {
-    db_ensure_user_settings(con)
+    dup <- DBI::dbGetQuery(con, "SELECT count(*) AS n FROM users WHERE lower(email) = ?",
+                           params = list(email))$n
+    if (dup > 0) stop(sprintf("A user with email '%s' already exists.", email), call. = FALSE)
     DBI::dbExecute(
       con,
       "INSERT INTO users (user_id, email, name, role, password_hash, pushover_user_key_enc, profile, twofa_enabled, device_ttl_hours, created_at)
@@ -174,7 +256,6 @@ set_user_settings <- function(dbdir, email,
                               twofa_enabled = NULL,
                               device_ttl_hours = NULL) {
   with_con(dbdir, function(con) {
-    db_ensure_user_settings(con)
     if (!is.null(twofa_enabled)) {
       DBI::dbExecute(
         con, "UPDATE users SET twofa_enabled = ? WHERE lower(email) = lower(?)",
@@ -194,13 +275,11 @@ set_user_settings <- function(dbdir, email,
 # --- internal query helpers (operate on an open connection) ----------------
 
 db_get_user <- function(con, email) {
-  db_ensure_user_settings(con)
   res <- DBI::dbGetQuery(con, "SELECT * FROM users WHERE lower(email) = lower(?)", params = list(email))
   if (nrow(res) == 0) NULL else res[1, , drop = FALSE]
 }
 
 db_get_user_by_id <- function(con, user_id) {
-  db_ensure_user_settings(con)
   res <- DBI::dbGetQuery(con, "SELECT * FROM users WHERE user_id = ?", params = list(user_id))
   if (nrow(res) == 0) NULL else res[1, , drop = FALSE]
 }
@@ -230,13 +309,29 @@ db_consume_twofa <- function(con, user_id) {
   invisible(TRUE)
 }
 
+# Delete every expired device token (they would otherwise stay until the same
+# token was presented again).
+db_purge_devices <- function(con) {
+  DBI::dbExecute(con, "DELETE FROM device_tokens WHERE expires_at < ?", params = list(now_epoch()))
+}
+
+# The database keeps only the SHA-256 of each device token (the cookie holds
+# the token itself), so a leaked database does not hand out valid cookies.
+hash_device_token <- function(token) {
+  require_pkg("openssl")
+  as.character(openssl::sha256(as.character(token)))
+}
+
+# Create a device token for `user_id`; returns the token for the cookie.
 db_add_device <- function(con, user_id, ttl_hours = 24) {
+  db_purge_devices(con)
   token <- generate_device_token()
   ts <- now_epoch()
   DBI::dbExecute(
     con,
-    "INSERT INTO device_tokens (device_token, user_id, created_at, last_used_at, expires_at) VALUES (?, ?, ?, ?, ?)",
-    params = list(token, user_id, ts, ts, ts + ttl_hours * 3600)
+    "INSERT INTO device_tokens (device_token, user_id, created_at, last_used_at, expires_at, hashed)
+     VALUES (?, ?, ?, ?, ?, TRUE)",
+    params = list(hash_device_token(token), user_id, ts, ts, ts + ttl_hours * 3600)
   )
   token
 }
@@ -245,6 +340,8 @@ db_add_device <- function(con, user_id, ttl_hours = 24) {
 # last_used_at), otherwise NULL.
 db_check_device <- function(con, device_token) {
   if (is.null(device_token) || !nzchar(device_token)) return(NULL)
+  db_purge_devices(con)
+  device_token <- hash_device_token(device_token)
   res <- DBI::dbGetQuery(con, "SELECT * FROM device_tokens WHERE device_token = ?", params = list(device_token))
   if (nrow(res) == 0) return(NULL)
   if (res$expires_at[1] < now_epoch()) {
@@ -256,9 +353,66 @@ db_check_device <- function(con, device_token) {
   res$user_id[1]
 }
 
+# --- 2FA send limits ---------------------------------------------------------
+
+# Send times (epoch seconds) of the codes delivered to `user_id` within the last
+# `window_sec`, oldest first. Older rows are purged.
+db_recent_sends <- function(con, user_id, window_sec) {
+  since <- now_epoch() - window_sec
+  DBI::dbExecute(con, "DELETE FROM twofa_sends WHERE sent_at < ?", params = list(since))
+  DBI::dbGetQuery(con, "SELECT sent_at FROM twofa_sends WHERE user_id = ? ORDER BY sent_at",
+                  params = list(user_id))$sent_at
+}
+
+db_record_send <- function(con, user_id) {
+  DBI::dbExecute(con, "INSERT INTO twofa_sends (user_id, sent_at) VALUES (?, ?)",
+                 params = list(user_id, now_epoch()))
+  invisible(TRUE)
+}
+
+# --- login throttling -------------------------------------------------------
+
+# Epoch seconds until which `email` is locked out, or NA if it is not locked.
+db_login_locked_until <- function(con, email) {
+  res <- DBI::dbGetQuery(con, "SELECT locked_until FROM login_attempts WHERE email = ?",
+                         params = list(email))
+  if (nrow(res) == 0 || is.na(res$locked_until[1]) || res$locked_until[1] <= now_epoch()) {
+    return(NA_real_)
+  }
+  res$locked_until[1]
+}
+
+# Record a failed attempt for `email`; after `max_failures` failures within
+# `lockout_sec` the email is locked for `lockout_sec`. Returns the lock end
+# (epoch seconds) or NA. Stale rows are purged on the way.
+db_login_failure <- function(con, email, max_failures, lockout_sec) {
+  now <- now_epoch()
+  DBI::dbExecute(con, "DELETE FROM login_attempts WHERE last_failure_at < ? AND
+                         (locked_until IS NULL OR locked_until < ?)",
+                 params = list(now - lockout_sec, now))
+  res <- DBI::dbGetQuery(con, "SELECT failures FROM login_attempts WHERE email = ?",
+                         params = list(email))
+  failures <- if (nrow(res) == 0 || is.na(res$failures[1])) 1L else res$failures[1] + 1L
+  locked_until <- NA_real_
+  if (failures >= max_failures) {
+    locked_until <- now + lockout_sec
+    failures <- 0L
+  }
+  DBI::dbExecute(con, "INSERT OR REPLACE INTO login_attempts (email, failures, last_failure_at, locked_until)
+                         VALUES (?, ?, ?, ?)",
+                 params = list(email, as.integer(failures), now, locked_until))
+  locked_until
+}
+
+db_login_success <- function(con, email) {
+  DBI::dbExecute(con, "DELETE FROM login_attempts WHERE email = ?", params = list(email))
+  invisible(TRUE)
+}
+
 db_remove_device <- function(con, device_token) {
   if (is.null(device_token) || !nzchar(device_token)) return(invisible(FALSE))
-  DBI::dbExecute(con, "DELETE FROM device_tokens WHERE device_token = ?", params = list(device_token))
+  DBI::dbExecute(con, "DELETE FROM device_tokens WHERE device_token = ?",
+                 params = list(hash_device_token(device_token)))
   invisible(TRUE)
 }
 

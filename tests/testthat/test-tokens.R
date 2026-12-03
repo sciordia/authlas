@@ -60,3 +60,47 @@ test_that("token remove", {
   expect_silent(.tok$remove(token_two))
   expect_false(.tok$is_valid_server(token_two))
 })
+
+test_that("session tokens are cryptographic and ignore set.seed()", {
+  skip_if_not_installed("openssl")
+  set.seed(1); a <- .tok$generate("u")
+  set.seed(1); b <- .tok$generate("u")
+  expect_false(identical(a, b))
+  expect_match(a, "^[0-9a-f]{64}$")
+  # generating a token does not move the caller's RNG stream
+  set.seed(42); x1 <- runif(1)
+  set.seed(42); invisible(.tok$generate("u")); x2 <- runif(1)
+  expect_identical(x1, x2)
+})
+
+test_that("the fallback generator (no openssl) does not depend on or disturb the seed", {
+  local_mocked_bindings(requireNamespace = function(...) FALSE, .package = "base")
+  set.seed(1); a <- random_token()
+  set.seed(1); b <- random_token()
+  expect_match(a, "^[0-9a-f]{64}$")
+  expect_false(identical(a, b))
+  set.seed(42); x1 <- runif(1)
+  set.seed(42); invisible(random_token()); x2 <- runif(1)
+  expect_identical(x1, x2)
+})
+
+tok_private <- function() .tok$.__enclos_env__$private
+
+test_that("remove() forgets a token everywhere and is_valid() records only valid tokens", {
+  token <- .tok$generate()
+  .tok$add(token, list(user = "a@x.org"))
+  n_count <- length(tok_private()$tokens_count)
+  expect_true(.tok$is_valid(token))
+  expect_false(.tok$is_valid(token))                     # single use
+  expect_length(tok_private()$tokens_count, n_count + 1)  # recorded once
+  for (i in 1:5) .tok$is_valid(paste0("bogus", i))
+  .tok$is_valid(character(0)); .tok$is_valid(NA_character_)
+  expect_length(tok_private()$tokens_count, n_count + 1)  # garbage not recorded
+
+  .tok$remove(token)
+  expect_false(token %in% tok_private()$tokens)
+  expect_false(token %in% tok_private()$tokens_count)
+  expect_null(tok_private()$tokens_user[[token]])
+  expect_null(.tok$get(token))
+  expect_silent(.tok$remove(c(NA, "never-added")))
+})

@@ -14,7 +14,8 @@ secure_app_external(
   theme = NULL,
   language = "en",
   timeout = TRUE,
-  page_args = NULL
+  page_args = NULL,
+  logout_button = TRUE
 )
 
 check_credentials_external(
@@ -30,6 +31,7 @@ secure_server_external(
   logout_url = NULL,
   logout_callback = NULL,
   timeout = 15,
+  timeout_warning = 1,
   keep_token = FALSE,
   session = shiny::getDefaultReactiveDomain()
 )
@@ -48,8 +50,14 @@ Bootstrap; this argument no longer applies.}
 
 \item{language}{Language used for shinymanager metadata.}
 
-\item{timeout}{Timeout session in minutes before logout if sleeping. Use 0 to
-disable.}
+\item{timeout}{For \code{secure_app_external}, logical; whether to include the
+inactivity-timeout script. For \code{secure_server_external}, inactivity
+timeout in minutes before logout (0 disables).
+Only real user activity on the page (mouse, keyboard, wheel, scrolling,
+touches) renews the session; automatic refreshes (\code{invalidateLater},
+\code{reactivePoll}, outputs recalculating) do not, so an idle session
+expires even if the app keeps updating itself. Activity is reported at most
+once every 15 s; the server checks for expiry every 30 s.}
 
 \item{page_args}{Named list of options passed to
 \code{muiMaterial::muiMaterialPage()} for the authentication page, e.g.
@@ -57,6 +65,10 @@ disable.}
 (needed by \code{muiMaterial::Icon()} ligatures in custom screens).
 \code{useFontRoboto} defaults to \code{TRUE}; \code{suppressBootstrap}
 cannot be changed.}
+
+\item{logout_button}{Whether to show the floating logout button in the
+authenticated app. Set it to \code{FALSE} to provide your own control and
+call \code{\link{logout}(session)} from the server.}
 
 \item{allowed_users}{Character vector of allowed emails or user ids.}
 
@@ -80,6 +92,14 @@ token. For Auth0 this is usually the \code{/v2/logout} URL.}
 \item{logout_callback}{Name of a JavaScript function on \code{window} to call
 after shinymanager removes its local token. Used when Auth0 logout is handled
 by the browser SDK.}
+
+\item{timeout_warning}{Minutes before the inactivity timeout at which a
+dialog warns that the session is about to end, with a "Continue" button
+that keeps it open; any real activity on the page does the same. At
+most half of \code{timeout}. 0
+disables the warning. The texts follow \code{language} (labels
+\code{"Your session will end in \%s seconds due to inactivity."} and
+\code{"Continue"}, see \code{\link{set_labels}}).}
 
 \item{keep_token}{Logical, keep the token used to authenticate in the URL.}
 

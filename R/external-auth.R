@@ -12,8 +12,14 @@
 #'   with \code{muiMaterial::muiMaterialPage()} (Material UI), which suppresses
 #'   Bootstrap; this argument no longer applies.
 #' @param language Language used for shinymanager metadata.
-#' @param timeout Timeout session in minutes before logout if sleeping. Use 0 to
-#'   disable.
+#' @param timeout For \code{secure_app_external}, logical; whether to include the
+#'   inactivity-timeout script. For \code{secure_server_external}, inactivity
+#'   timeout in minutes before logout (0 disables).
+#'   Only real user activity on the page (mouse, keyboard, wheel, scrolling,
+#'   touches) renews the session; automatic refreshes (\code{invalidateLater},
+#'   \code{reactivePoll}, outputs recalculating) do not, so an idle session
+#'   expires even if the app keeps updating itself. Activity is reported at most
+#'   once every 15 s; the server checks for expiry every 30 s.
 #' @param logout_url URL to navigate to after shinymanager removes its local
 #'   token. For Auth0 this is usually the \code{/v2/logout} URL.
 #' @param logout_callback Name of a JavaScript function on \code{window} to call
@@ -29,12 +35,22 @@
 #' @param external_input Shiny input id populated by JavaScript with the external
 #'   identity. A character email/user id or a list with \code{email}, \code{user},
 #'   \code{name}, \code{sub}, and \code{email_verified} is accepted.
+#' @param logout_button Whether to show the floating logout button in the
+#'   authenticated app. Set it to \code{FALSE} to provide your own control and
+#'   call \code{\link{logout}(session)} from the server.
 #' @param page_args Named list of options passed to
 #'   \code{muiMaterial::muiMaterialPage()} for the authentication page, e.g.
 #'   \code{list(useMaterialIconsFilled = TRUE)} to load the Material Icons font
 #'   (needed by \code{muiMaterial::Icon()} ligatures in custom screens).
 #'   \code{useFontRoboto} defaults to \code{TRUE}; \code{suppressBootstrap}
 #'   cannot be changed.
+#' @param timeout_warning Minutes before the inactivity timeout at which a
+#'   dialog warns that the session is about to end, with a "Continue" button
+#'   that keeps it open; any real activity on the page does the same. At
+#'   most half of \code{timeout}. 0
+#'   disables the warning. The texts follow \code{language} (labels
+#'   \code{"Your session will end in \%s seconds due to inactivity."} and
+#'   \code{"Continue"}, see \code{\link{set_labels}}).
 #' @param keep_token Logical, keep the token used to authenticate in the URL.
 #' @param session Shiny session.
 #'
@@ -53,7 +69,8 @@ secure_app_external <- function(ui,
                                 theme = NULL,
                                 language = "en",
                                 timeout = TRUE,
-                                page_args = NULL) {
+                                page_args = NULL,
+                                logout_button = TRUE) {
   page_args <- check_page_args(page_args)
   if (!language %in% c("en", "fr", "pt-BR", "es", "de", "pl", "ja", "el", "id", "zh-CN", "no")) {
     warning("Only supported language for the now are: en, fr, pt-BR, es, de, pl, ja, el, id, zh-CN, no", call. = FALSE)
@@ -87,7 +104,7 @@ secure_app_external <- function(ui,
     }
 
     if (.tok$is_valid(token)) {
-      menu <- fab_button(
+      menu <- if (isTRUE(logout_button)) fab_button(
         list(
           inputId = ".shinymanager_logout",
           label = lan$get("Logout"),
@@ -102,7 +119,7 @@ secure_app_external <- function(ui,
         ui, menu, shinymanager_where("application"),
         shinymanager_language(lan$get_language()),
         singleton(tags$head(tags$script(HTML(external_logout_handler_js())))),
-        if (isTRUE(timeout)) singleton(tags$head(tags$script(src = "authlas/timeout.js")))
+        if (isTRUE(timeout)) sm_timeout_dependency()
       )
     } else {
       auth_page(
@@ -173,6 +190,7 @@ secure_server_external <- function(check_credentials = check_credentials_externa
                                    logout_url = NULL,
                                    logout_callback = NULL,
                                    timeout = 15,
+                                   timeout_warning = 1,
                                    keep_token = FALSE,
                                    session = shiny::getDefaultReactiveDomain()) {
   session$setBookmarkExclude(c(session$getBookmarkExclude(),
@@ -228,12 +246,26 @@ secure_server_external <- function(check_credentials = check_credentials_externa
     }
   }, ignoreInit = FALSE)
 
-  observeEvent(session$input$.shinymanager_logout, {
+  # Inactivity timeout and revocation (shared with the local variant).
+  .tok$set_timeout(timeout)
+  # With keep_token the URL token is reused on reload, so it must survive the
+  # end of this session.
+  watcher <- watch_session(session, token_start, timeout,
+                           remove_on_end = !isTRUE(keep_token),
+                           warning = timeout_warning,
+                           texts = function() list(
+                             text = isolate(lan())$get(TIMEOUT_WARNING_LABEL),
+                             button = isolate(lan())$get("Continue")
+                           ))
+
+  # Logout (floating button, or logout(session) from the app).
+  session$userData$authlas_logout <- function() {
     token <- getToken(session = session)
     if (is.null(token)) {
       token <- token_start
     }
     logout_logs(token)
+    watcher$closing <- TRUE
     .tok$remove(token)
     clearQueryString(session = session)
     if (!is.null(logout_url) || !is.null(logout_callback)) {
@@ -244,41 +276,9 @@ secure_server_external <- function(check_credentials = check_credentials_externa
     } else {
       session$reload()
     }
-  }, ignoreInit = TRUE)
-
-  .tok$set_timeout(timeout)
-  if (timeout > 0) {
-    observeEvent(session$input$.shinymanager_timeout, {
-      token <- getToken(session = session)
-      if (is.null(token)) {
-        token <- token_start
-      }
-      if (!is.null(token)) {
-        valid_timeout <- .tok$is_valid_timeout(token, update = TRUE)
-        if (!valid_timeout) {
-          .tok$remove(token)
-          clearQueryString(session = session)
-          session$reload()
-        }
-      }
-    })
-
-    observe({
-      invalidateLater(30000, session)
-      token <- getToken(session = session)
-      if (is.null(token)) {
-        token <- token_start
-      }
-      if (!is.null(token)) {
-        valid_timeout <- .tok$is_valid_timeout(token, update = FALSE)
-        if (!valid_timeout) {
-          .tok$remove(token)
-          clearQueryString(session = session)
-          session$reload()
-        }
-      }
-    })
   }
+  observeEvent(session$input$.shinymanager_logout, session$userData$authlas_logout(),
+               ignoreInit = TRUE)
 
   user_info_rv
 }

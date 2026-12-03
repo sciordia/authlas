@@ -18,7 +18,9 @@ secure_app_local(
   head_auth = NULL,
   login_ui = NULL,
   twofa_ui = NULL,
-  page_args = NULL
+  page_args = NULL,
+  logout_button = TRUE,
+  device_cookie = "shinymanager_device"
 )
 
 secure_server_local(
@@ -31,6 +33,12 @@ secure_server_local(
   remember_device = TRUE,
   device_ttl_hours = 24,
   timeout = 15,
+  max_login_failures = 5,
+  lockout_minutes = 15,
+  max_resends = 3,
+  max_sends = 5,
+  send_window_minutes = 15,
+  timeout_warning = 1,
   messages = NULL,
   session = shiny::getDefaultReactiveDomain()
 )
@@ -50,8 +58,13 @@ Bootstrap; this argument no longer applies.}
 \item{language}{Language used for shinymanager metadata.}
 
 \item{timeout}{For \code{secure_app_local}, logical; whether to include the
-inactivity-timeout script. For \code{secure_server_local}, timeout in
-minutes (0 disables).}
+inactivity-timeout script. For \code{secure_server_local}, inactivity
+timeout in minutes (0 disables).
+Only real user activity on the page (mouse, keyboard, wheel, scrolling,
+touches) renews the session; automatic refreshes (\code{invalidateLater},
+\code{reactivePoll}, outputs recalculating) do not, so an idle session
+expires even if the app keeps updating itself. Activity is reported at most
+once every 15 s; the server checks for expiry every 30 s.}
 
 \item{twofa_window}{Seconds the 2FA code stays valid.}
 
@@ -71,6 +84,15 @@ required id that is missing.}
 \code{useFontRoboto} defaults to \code{TRUE}; \code{suppressBootstrap}
 cannot be changed.}
 
+\item{logout_button}{Whether to show the floating logout button in the
+authenticated app. Set it to \code{FALSE} to provide your own control and
+call \code{\link{logout}(session)} from the server.}
+
+\item{device_cookie}{Name of the "remember this device" cookie. The cookie
+is already scoped to the app's path; give each app its own name when
+several authlas apps share the same host and path (e.g. on different
+ports, which cookies do not distinguish).}
+
 \item{check_credentials}{Function returned by \code{check_credentials_local}.}
 
 \item{pushover_app_token}{Pushover application (API) token used to deliver
@@ -88,6 +110,28 @@ used for users that have no per-user \code{device_ttl_hours} of their own
 (see \code{\link{add_user}}/\code{\link{set_user_settings}}). Whether 2FA is
 required at all is also decided per user (\code{twofa_enabled}); users with
 2FA disabled log in straight after a valid password.}
+
+\item{max_login_failures, lockout_minutes}{Password throttling: after
+\code{max_login_failures} failed logins for the same email (counted in
+the database, so it survives reloads and new sessions) or in the same
+session, further attempts are refused for \code{lockout_minutes} without
+checking the password, and \code{login_locked} is shown. Unknown emails
+are counted and answered exactly like wrong passwords. Use
+\code{max_login_failures = Inf} to disable.}
+
+\item{max_resends}{Maximum "Resend" clicks per login attempt; one more sends
+the user back to the login screen with \code{too_many_attempts}.}
+
+\item{max_sends, send_window_minutes}{At most \code{max_sends} 2FA codes are
+delivered to the same user within \code{send_window_minutes} (counted in
+the database, across sessions). Beyond that the user goes back to the login
+screen with \code{login_locked} until the window frees up.}
+
+\item{timeout_warning}{Minutes before the inactivity timeout at which a
+dialog warns that the session is about to end, with a button
+(\code{timeout_continue}) that keeps it open; any real activity on the page
+does the same. At most half of \code{timeout}. 0 disables the warning. Texts: \code{timeout_warning} and
+\code{timeout_continue} in \code{\link{local_messages}()}.}
 
 \item{messages}{Texts shown to the user and sent through Pushover: a named
 list overriding any subset of \code{\link{local_messages}()} (e.g.

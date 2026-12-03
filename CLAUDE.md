@@ -49,9 +49,11 @@ pkgload::load_all("."); testthat::test_dir("tests/testthat")   # or devtools::te
 devtools::check()
 ```
 
-Tests live in `tests/testthat/`: `test-external-auth.R`, `test-language.R`, `test-tokens.R`
-(external/webR variant), plus `test-crypto.R`, `test-local-auth.R`, `test-2fa-flow.R` (server
-variant; they `skip_if_not_installed()` the Suggests and need `AUTHLAS_KEY`). testthat uses
+Tests live in `tests/testthat/`: `test-external-auth.R`, `test-language.R`, `test-tokens.R`,
+`test-sessions.R`, `test-timeout-js.R` (shared/webR), plus `test-crypto.R`, `test-local-auth.R`,
+`test-2fa-flow.R`, `test-login-throttle.R`, `test-twofa-limits.R`, `test-manage-users.R`,
+`test-db-migration.R`, `test-device-cookie.R`, `test-local-screens.R` (server variant; they
+`skip_if_not_installed()` the Suggests and need `AUTHLAS_KEY`). testthat uses
 edition 3. The server tests drive the flow with `shiny::testServer()` and mock `send_2fa()` /
 `generate_2fa_code()` via `local_mocked_bindings()` to avoid hitting Pushover.
 
@@ -89,8 +91,9 @@ in the URL query string.
 The flow is: login form → verify credentials (Argon2id) against duckdb → if the user has 2FA
 disabled (`twofa_enabled = FALSE`) mint the token immediately; else if a valid device cookie exists
 skip 2FA, else generate a 6-digit code, store its hash + timestamp + attempt counter in duckdb,
-send it via Pushover → 2FA screen (six cells) → on success mint the session token (same `.tok`),
-set the device cookie (per-user `device_ttl_hours`, falling back to the server default), and reload
+send it via Pushover (capped by `max_resends` per login and `max_sends` per user per
+`send_window_minutes`, counted in `twofa_sends`) → 2FA screen (six cells) → on success mint the
+session token (same `.tok`), set the device cookie (per-user `device_ttl_hours`, falling back to the server default), and reload
 into the app. Profile fields (stored as JSON in the user row) are exposed to the session exactly
 like the external variant's `user_info`; the per-user policy fields (`twofa_enabled`,
 `device_ttl_hours`) are returned by `check_credentials_local()` at the top level, **not** inside
@@ -105,39 +108,67 @@ like the external variant's `user_info`; the per-user policy fields (`twofa_enab
   htmlDependency. `login-submit.js` makes Enter submit and pushes the DOM values of
   `sm_email`/`sm_password` before each login submit (muiMaterial text fields debounce by 250 ms).
 - `secure_server_local(check_credentials, db, pushover_app_token, ..., messages)` — the login/2FA
-  state machine (`rv$stage` = login/twofa), device-cookie checks, resend/cancel, logout and
-  timeout (reusing the external scaffolding). User-facing texts come from `local_messages()`
-  (overridable via `messages`). Returns reactive values with the user profile.
+  state machine (`rv$stage` = login/twofa), password throttling (`max_login_failures`/
+  `lockout_minutes`, per email in `login_attempts` and per session; refused attempts never hash),
+  device-cookie checks, resend/cancel, logout and timeout (via `watch_session()`). User-facing
+  texts come from `local_messages()` (overridable via `messages`). Returns reactive values with the
+  user profile.
 - `check_credentials_local(db, allowed_roles)` — validates email+password against duckdb and returns
   the `list(result, expired, authorized, user_info)` shape **plus** the top-level policy fields
   `twofa_enabled` and `device_ttl_hours`. **Never exposes the password hash, Pushover key, or the
-  policy fields** in `user_info`.
-- `R/db.R` — duckdb schema (`users`, `twofa_codes`, `device_tokens`; timestamps as epoch seconds).
-  The `users` table carries the per-user policy columns `twofa_enabled` and `device_ttl_hours`.
-  Public helpers: `create_user_db()`, `add_user()` (both take `twofa_enabled`/`device_ttl_hours`),
-  and `set_user_settings()` (update those for an existing user; `device_ttl_hours = NA` clears the
-  override). Internal: `db_get_user()`, `db_set_twofa()`, `db_add_device()`, `db_check_device()`,
-  etc., plus `db_ensure_user_settings()` which `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` migrates
-  pre-existing databases (called from `create_user_db()`, `add_user()`, and the user readers).
-  `with_con()` accepts a path or an open connection; paths are opened with `db_connect()`, which on
-  duckdb >= 2.0 passes `shared_home = FALSE, allow_extensions = FALSE` (feature-detected via
-  `formals()`, so duckdb 1.x keeps working).
+  policy fields** in `user_info`. Unknown emails are verified against `dummy_password_hash()` so
+  timing does not reveal which accounts exist.
+- `R/db.R` — duckdb schema (`users`, `twofa_codes`, `device_tokens`, `login_attempts`,
+  `twofa_sends`; timestamps as epoch seconds). The `users` table carries the per-user policy columns
+  `twofa_enabled` and `device_ttl_hours`; emails are stored trimmed and lower-cased
+  (`normalize_email()`). `device_tokens.device_token` holds the **SHA-256** of the cookie value
+  (`hash_device_token()`, `hashed = TRUE`); expired rows are purged on add/check. Public helpers:
+  `create_user_db()`, `add_user()`, `set_user_settings()`. Schema changes go **only** in
+  `db_ensure_schema()` (idempotent: `ADD COLUMN IF NOT EXISTS`, `CREATE TABLE IF NOT EXISTS`; also
+  drops legacy clear-text device rows), which `with_con()` runs **once per process and database**
+  through `db_migrate_once()` (keyed by `db_key()`, the normalized path; never for `:memory:`).
+  Never call it per query. `with_con()` accepts a path or an open connection; paths are opened with
+  `db_connect()`, which on duckdb >= 2.0 passes `shared_home = FALSE, allow_extensions = FALSE`
+  (feature-detected via `formals()`, so duckdb 1.x keeps working).
+- `R/users.R` — user-management API so apps never run SQL on authlas tables: `get_user()`,
+  `set_password()`, `set_role()`, `set_twofa()`, `count_devices()`, `forget_devices()`,
+  `delete_user()` (`user` = user_id or email; `db_find_user()`).
 - `R/crypto.R` — `hash_password()`/`verify_password()` (Argon2id via `sodium`),
-  `encrypt_secret()`/`decrypt_secret()` (AES-CBC via `openssl`, key from `AUTHLAS_KEY`),
+  `encrypt_secret()`/`decrypt_secret()` (authenticated libsodium secretbox, `"v2:nonce:ct"`; the
+  key is derived from `AUTHLAS_KEY` by `sm_master_key("secretbox")`; legacy `"iv:ct"` AES-CBC
+  values are still decrypted and are upgraded by `send_2fa()` / `reencrypt_secrets()`),
   `generate_2fa_code()`. Password = one-way hash; Pushover key = reversible encryption.
 
 ### Session token manager (`R/tokens.R`)
 An R6 class `.tokens`, instantiated once as the package-global `.tok`. **In-memory only, not
-persisted.** Provides `generate()` (64-char token), `add()`, `get()`, `remove()`, and the
-validation variants: `is_valid()` is single-use (replay protection on initial page load),
+persisted.** Provides `generate()` (64 hex chars from `random_token()`: `openssl::rand_bytes()`,
+with a seed-independent fallback when openssl is missing, e.g. webR), `add()`, `get()`, `remove()`
+(clears the token from all internal structures), `remove_user()`, and the validation variants:
+`is_valid()` is single-use (replay protection on initial page load; records only valid tokens),
 `is_valid_server()` allows repeated checks, `is_valid_timeout()` enforces the timeout window.
+
+### Session lifecycle (`R/sessions.R`)
+`watch_session()` is shared by both servers: it stores the session's token in
+`session$userData$authlas_token`, renews/enforces the inactivity timeout from
+`input$.shinymanager_timeout`, closes the session when its token is no longer valid (every 30 s,
+and at once when `revoke_sessions()` bumps the process-wide `revocation_signal()` — a `reactiveVal`
+created with `withReactiveDomain(NULL, ...)` so it outlives sessions), and removes the token when
+the session ends (not with external `keep_token = TRUE`). With `timeout_warning` > 0 it sends
+`authlas_timeout_warning` / `authlas_timeout_hide` (via `send_timeout_message()`, mocked in tests)
+and schedules its next check for the warning or the deadline (`.tok$time_left()`). Exported: `revoke_sessions()`,
+`current_token()`, `logout()` (calls the `session$userData$authlas_logout` closure each server
+registers; the floating button's observer calls the same closure). Process-wide state lives in
+`.authlas_state` (`R/utils.R`).
 
 ### URL/query-string session state (`R/shiny-utils.R`)
 The session token lives in the URL query string (webR has no server-side sessions). Helpers:
 `getToken()`, `addAuthToQuery()`, `clearQueryString()`, `resetQueryString()`, `getLanguage()`,
 plus hidden inputs `shinymanager_where()` and `shinymanager_language()`. The server variant
-additionally uses a real browser **cookie** (`shinymanager_device`, via `inst/assets/device-cookie.js`)
-for the 24 h device-remember feature — available because it runs on a server, unlike webR.
+additionally uses a real browser **cookie** (default name `shinymanager_device`, configurable with
+`secure_app_local(device_cookie = )`, passed to the JS through `#sm-device-cookie[data-name]`;
+scoped to the app's path, `Secure` over https; via `inst/assets/device-cookie.js`) for the
+device-remember feature — available because it runs on a server, unlike webR. The input it
+reports is always `input$shinymanager_device`.
 
 ### i18n (`R/language.R`)
 `pkgEnv` holds label dictionaries for 11 languages (en, fr, pt-BR, es, de, pl, ja, el, id,
@@ -148,9 +179,13 @@ unused since the classic login UI was removed.
 - `R/fab_button.R` — `fab_button()` renders the Material-design floating logout button.
 - `R/onLoad.R` — `.onLoad()` registers `inst/assets/` as the Shiny resource path `"authlas"`,
   so any file added there is served under `authlas/...` automatically.
-- `inst/assets/` — `styles-auth.css`, `timeout.js`, the `fab-button/` SCSS+CSS, the readable
-  Bootstrap theme, Raleway fonts, plus the server-variant assets `styles-local.css`, `twofa.js`
-  (six-cell widget → `input$sm_2fa_code`) and `device-cookie.js`.
+- `inst/assets/` — `styles-auth.css`, `timeout.js` (reports only real DOM activity, at most every
+  15 s, on `.shinymanager_timeout`; draws the plain-DOM pre-timeout warning dialog), the `fab-button/` SCSS+CSS, the readable Bootstrap theme,
+  Raleway fonts, plus the server-variant assets `styles-local.css`, `twofa.js` (six-cell widget →
+  `input$sm_2fa_code`), `login-submit.js` and `device-cookie.js`. Scripts/styles are injected with
+  `sm_auth_dependency()` / `sm_timeout_dependency()` (`src = file`, so Shiny serves them under a
+  **versioned** URL and upgrades are not hidden by browser caches); do not reference them through
+  the unversioned `authlas/` resource path.
 - `R/utils.R` — `save_logs()`/`logout_logs()` are intentional no-op stubs.
 
 ## Conventions

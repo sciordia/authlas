@@ -1,6 +1,11 @@
 pkgEnv <- new.env()
 
+# Label of the inactivity warning dialog (watch_session()).
+TIMEOUT_WARNING_LABEL <- "Your session will end in %s seconds due to inactivity."
+
 pkgEnv$label_cn = list(
+  "Your session will end in %s seconds due to inactivity." = "\u7531\u4e8e\u957f\u65f6\u95f4\u672a\u64cd\u4f5c\uff0c\u60a8\u7684\u4f1a\u8bdd\u5c06\u5728 %s \u79d2\u540e\u7ed3\u675f\u3002",
+  "Continue" = "\u7ee7\u7eed",
   "Please authenticate" = "\u8bf7\u9a8c\u8bc1",
   "Username:" = "\u7528\u6237\u540d\uff1a",
   "Password:" = "\u5bc6\u7801\uff1a",
@@ -87,6 +92,8 @@ pkgEnv$label_cn = list(
 )
 
 pkgEnv$label_en = list(
+  "Your session will end in %s seconds due to inactivity." = "Your session will end in %s seconds due to inactivity.",
+  "Continue" = "Continue",
   "Please authenticate" = "Please authenticate",
   "Username:" = "Username:",
   "Password:" = "Password:",
@@ -173,6 +180,8 @@ pkgEnv$label_en = list(
 )
 
 pkgEnv$label_fr = list(
+  "Your session will end in %s seconds due to inactivity." = "Votre session va se fermer dans %s secondes pour cause d'inactivit\u00e9.",
+  "Continue" = "Continuer",
   "Please authenticate" = "Veuillez vous authentifier",
   "Username:" = "Nom d\'utilisateur:",
   "Password:" = "Mot de passe:",
@@ -259,6 +268,8 @@ pkgEnv$label_fr = list(
 )
 
 pkgEnv$label_ptbr = list(
+  "Your session will end in %s seconds due to inactivity." = "Sua sess\u00e3o ser\u00e1 encerrada em %s segundos por inatividade.",
+  "Continue" = "Continuar",
   "Please authenticate" = "Autentica\u00e7\u00e3o",
   "Username:" = "Usu\u00e1rio:",
   "Password:" = "Senha:",
@@ -345,6 +356,8 @@ pkgEnv$label_ptbr = list(
 )
 
 pkgEnv$label_es = list(
+  "Your session will end in %s seconds due to inactivity." = "Tu sesi\u00f3n se cerrar\u00e1 por inactividad en %s segundos.",
+  "Continue" = "Seguir",
   "Please authenticate" = "Favor de autenticarse",
   "Username:" = "Usuario:",
   "Password:" = "Contrase\u00f1a:",
@@ -431,6 +444,8 @@ pkgEnv$label_es = list(
 )
 
 pkgEnv$label_de = list(
+  "Your session will end in %s seconds due to inactivity." = "Ihre Sitzung wird wegen Inaktivit\u00e4t in %s Sekunden beendet.",
+  "Continue" = "Weiter",
   "Please authenticate" = "Bitte anmelden",
   "Username:" = "Benutzername:",
   "Password:" = "Passwort:",
@@ -517,6 +532,8 @@ pkgEnv$label_de = list(
 )
 
 pkgEnv$label_pl = list(
+  "Your session will end in %s seconds due to inactivity." = "Sesja zostanie zako\u0144czona z powodu braku aktywno\u015bci za %s s.",
+  "Continue" = "Kontynuuj",
   "Please authenticate" = "Prosz\u0119 o uwierzytelnienie",
   "Username:" = "Nazwa u\u017cytkownika:",
   "Password:" = "Has\u0142o:",
@@ -603,6 +620,8 @@ pkgEnv$label_pl = list(
 )
 
 pkgEnv$label_ja = list(
+  "Your session will end in %s seconds due to inactivity." = "\u64cd\u4f5c\u304c\u306a\u3044\u305f\u3081\u3001%s \u79d2\u5f8c\u306b\u30bb\u30c3\u30b7\u30e7\u30f3\u304c\u7d42\u4e86\u3057\u307e\u3059\u3002",
+  "Continue" = "\u7d9a\u884c",
   "Please authenticate" = "\u8a8d\u8a3c\u3057\u3066\u304f\u3060\u3055\u3044",
   "Username:" = "\u30e6\u30fc\u30b6\u30fc\u540d:",
   "Password:" = "\u30d1\u30b9\u30ef\u30fc\u30c9:",
@@ -689,6 +708,8 @@ pkgEnv$label_ja = list(
 )
 
 pkgEnv$label_el = list(
+  "Your session will end in %s seconds due to inactivity." = "\u0397 \u03c3\u03c5\u03bd\u03b5\u03b4\u03c1\u03af\u03b1 \u03c3\u03b1\u03c2 \u03b8\u03b1 \u03bb\u03ae\u03be\u03b5\u03b9 \u03bb\u03cc\u03b3\u03c9 \u03b1\u03b4\u03c1\u03ac\u03bd\u03b5\u03b9\u03b1\u03c2 \u03c3\u03b5 %s \u03b4\u03b5\u03c5\u03c4\u03b5\u03c1\u03cc\u03bb\u03b5\u03c0\u03c4\u03b1.",
+  "Continue" = "\u03a3\u03c5\u03bd\u03ad\u03c7\u03b5\u03b9\u03b1",
   "Please authenticate" = "\u03a0\u03b1\u03c1\u03b1\u03ba\u03b1\u03bb\u03ce \u03b5\u03c0\u03b1\u03bb\u03b7\u03b8\u03b5\u03cd\u03c3\u03c4\u03b5",
   "Username:" = "\u038c\u03bd\u03bf\u03bc\u03b1 \u03c7\u03c1\u03ae\u03c3\u03c4\u03b7:",
   "Password:" = "\u039a\u03c9\u03b4\u03b9\u03ba\u03cc\u03c2 \u03c0\u03c1\u03cc\u03c3\u03b2\u03b1\u03c3\u03b7\u03c2:",
@@ -776,6 +797,8 @@ pkgEnv$label_el = list(
 
 
 pkgEnv$label_id = list(
+  "Your session will end in %s seconds due to inactivity." = "Sesi Anda akan berakhir dalam %s detik karena tidak ada aktivitas.",
+  "Continue" = "Lanjutkan",
   "Please authenticate" = "Masuk",
   "Username:" = "Nama akun:",
   "Password:" = "Kata sandi:",
@@ -863,6 +886,8 @@ pkgEnv$label_id = list(
 
 
 pkgEnv$label_no = list(
+  "Your session will end in %s seconds due to inactivity." = "\u00d8kten din avsluttes om %s sekunder p\u00e5 grunn av inaktivitet.",
+  "Continue" = "Fortsett",
   "Please authenticate" = "Vennligst godkjenn",
   "Username:" = "Brukernavn:",
   "Password:" = "Passord:",

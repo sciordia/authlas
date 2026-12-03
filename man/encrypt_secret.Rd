@@ -3,25 +3,40 @@
 \name{encrypt_secret}
 \alias{encrypt_secret}
 \alias{decrypt_secret}
+\alias{reencrypt_secrets}
 \title{Reversible encryption of a user secret (server variant)}
 \usage{
 encrypt_secret(x)
 
 decrypt_secret(stored)
+
+reencrypt_secrets(dbdir)
 }
 \arguments{
 \item{x}{A plain-text secret to encrypt.}
 
 \item{stored}{A string previously produced by \code{encrypt_secret()}.}
+
+\item{dbdir}{Path to the duckdb file, or an open DBIConnection.}
 }
 \value{
-\code{encrypt_secret()} returns a \code{"iv:ciphertext"} base64
-  string. \code{decrypt_secret()} returns the original plain text.
+\code{encrypt_secret()} returns a \code{"v2:nonce:ciphertext"}
+  (base64) string. \code{decrypt_secret()} returns the original plain text,
+  and stops with an error if the value was tampered with or the master key is
+  wrong. \code{reencrypt_secrets()} returns, invisibly, the number of keys
+  rewritten.
 }
 \description{
-Symmetric AES-CBC encryption used to store each user's Pushover
-  user key, which must later be decrypted to send the 2FA notification. The
-  master key is read from the \code{AUTHLAS_KEY} environment variable (the
-  legacy \code{SHINYMANAGER_KEY} is still honored as a fallback). Never called
-  in webR.
+Authenticated symmetric encryption used to store each user's
+  Pushover user key, which must later be decrypted to send the 2FA
+  notification. It uses libsodium's secretbox (XSalsa20-Poly1305, via the
+  \code{sodium} package): a value that was altered, or encrypted with another
+  master key, fails to decrypt instead of producing garbage. The master key
+  is read from the \code{AUTHLAS_KEY} environment variable (the legacy
+  \code{SHINYMANAGER_KEY} is still honored as a fallback). Never called in
+  webR.
+
+  \code{decrypt_secret()} also reads the unauthenticated AES-CBC format
+  written by authlas < 0.6; \code{reencrypt_secrets()} rewrites every stored
+  Pushover key of a database in the current format.
 }

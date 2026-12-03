@@ -20,7 +20,8 @@ add_user(
 \arguments{
 \item{dbdir}{Path to the duckdb file, or an open DBIConnection.}
 
-\item{email}{User email (login id, unique).}
+\item{email}{User email (login id, unique). Stored trimmed and in lower
+case; an email that differs from an existing one only in case is refused.}
 
 \item{password}{Plain-text password (hashed before storage).}
 

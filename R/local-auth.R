@@ -26,11 +26,17 @@
 check_credentials_local <- function(db, allowed_roles = NULL) {
   force(db)
   function(user, password = NULL) {
-    email <- as.character(user)
-    row <- with_con(db, function(con) db_get_user(con, email))
+    email <- normalize_email(user)
+    password <- if (is.null(password) || !length(password) || is.na(password[1])) "" else as.character(password[1])
+    row <- if (nzchar(email)) with_con(db, function(con) db_get_user(con, email)) else NULL
 
     fail <- list(result = FALSE, expired = FALSE, authorized = FALSE, user_info = NULL)
-    if (is.null(row)) return(fail)
+    if (is.null(row)) {
+      # Same work (and so about the same time) as for an existing user, so the
+      # response time does not reveal which emails have an account.
+      verify_password(password, dummy_password_hash())
+      return(fail)
+    }
     if (!verify_password(password, row$password_hash)) return(fail)
     if (!is.null(allowed_roles) && !isTRUE(tolower(row$role) %in% tolower(allowed_roles))) {
       return(fail)
@@ -58,6 +64,15 @@ check_credentials_local <- function(db, allowed_roles = NULL) {
     list(result = TRUE, expired = FALSE, authorized = TRUE, user_info = info,
          twofa_enabled = twofa_enabled, device_ttl_hours = device_ttl_hours)
   }
+}
+
+# Argon2id hash of a random password, computed once per process; unknown emails
+# are verified against it so they cost the same as a wrong password.
+dummy_password_hash <- function() {
+  if (is.null(.authlas_state$dummy_hash)) {
+    .authlas_state$dummy_hash <- hash_password(random_token(16))
+  }
+  .authlas_state$dummy_hash
 }
 
 # --- screens (muiMaterial) -------------------------------------------------
@@ -298,6 +313,8 @@ check_screen_ids <- function(screen, ids, arg) {
 #'   \describe{
 #'     \item{\code{invalid_credentials}}{Wrong email/password or unauthorized
 #'       user.}
+#'     \item{\code{login_locked}}{Too many failed logins for this email or
+#'       session; \code{\%d} is replaced by the minutes left.}
 #'     \item{\code{send_failed}}{The 2FA code could not be delivered.}
 #'     \item{\code{resend_failed}}{The 2FA code could not be re-delivered.}
 #'     \item{\code{code_invalid}}{No pending/already used code (back to login).}
@@ -308,6 +325,11 @@ check_screen_ids <- function(screen, ids, arg) {
 #'       \code{\%d} is replaced by the number.}
 #'     \item{\code{pushover_message}}{Body of the Pushover notification;
 #'       \code{\%s} is replaced by the code (must be present).}
+#'     \item{\code{timeout_warning}}{Dialog shown \code{timeout_warning}
+#'       minutes before the inactivity timeout; \code{\%s} is replaced by the
+#'       seconds left (counting down).}
+#'     \item{\code{timeout_continue}}{Button of that dialog that keeps the
+#'       session open.}
 #'   }
 #'
 #' @return A named list with every message.
@@ -320,6 +342,7 @@ check_screen_ids <- function(screen, ids, arg) {
 local_messages <- function(...) {
   defaults <- list(
     invalid_credentials = "Credenciales no v\u00e1lidas.",
+    login_locked = "Demasiados intentos de acceso. Espera %d minutos y vuelve a intentarlo.",
     send_failed = "No se pudo enviar el c\u00f3digo de verificaci\u00f3n.",
     resend_failed = "No se pudo reenviar el c\u00f3digo.",
     code_invalid = "El c\u00f3digo ya no es v\u00e1lido. Vuelve a iniciar sesi\u00f3n.",
@@ -327,7 +350,9 @@ local_messages <- function(...) {
     code_expired = "El c\u00f3digo ha caducado. Pulsa Reenviar.",
     wrong_code_one = "C\u00f3digo incorrecto. Te queda 1 intento.",
     wrong_code_many = "C\u00f3digo incorrecto. Te quedan %d intentos.",
-    pushover_message = "Tu c\u00f3digo de acceso es: %s"
+    pushover_message = "Tu c\u00f3digo de acceso es: %s",
+    timeout_warning = "Tu sesi\u00f3n se cerrar\u00e1 por inactividad en %s segundos.",
+    timeout_continue = "Seguir"
   )
   over <- list(...)
   # Allow local_messages(list(...)) as well as local_messages(a = , b = ).
@@ -363,15 +388,50 @@ send_2fa <- function(db, user_id, code, pushover_app_token,
                      message = "Tu c\u00f3digo de acceso es: %s") {
   require_pkg("pushoverr")
   row <- with_con(db, function(con) db_get_user_by_id(con, user_id))
-  if (is.null(row) || is.na(row$pushover_user_key_enc)) return(FALSE)
-  user_key <- decrypt_secret(row$pushover_user_key_enc)
+  if (is.null(row)) {
+    warning("authlas: 2FA code not sent: unknown user.", call. = FALSE)
+    return(FALSE)
+  }
+  if (is.na(row$pushover_user_key_enc)) {
+    warning(sprintf("authlas: 2FA code not sent to %s: the user has no Pushover key.", row$email),
+            call. = FALSE)
+    return(FALSE)
+  }
+  user_key <- tryCatch(decrypt_secret(row$pushover_user_key_enc), error = function(e) {
+    warning(sprintf("authlas: 2FA code not sent to %s: %s", row$email, conditionMessage(e)),
+            call. = FALSE)
+    NULL
+  })
+  if (is.null(user_key)) return(FALSE)
   tryCatch({
     pushoverr::pushover(
       message = fill_msg(message, "%s", code),
       title = title, user = user_key, app = pushover_app_token
     )
+    # A key in the pre-0.6 format just proved correct: store it in the current one.
+    if (is_legacy_secret(row$pushover_user_key_enc)) {
+      try(with_con(db, function(con) {
+        DBI::dbExecute(con, "UPDATE users SET pushover_user_key_enc = ? WHERE user_id = ?",
+                       params = list(encrypt_secret(user_key), user_id))
+      }), silent = TRUE)
+    }
     TRUE
-  }, error = function(e) FALSE)
+  }, error = function(e) {
+    warning(sprintf("authlas: Pushover could not deliver the 2FA code to %s: %s",
+                    row$email, redact(conditionMessage(e), c(pushover_app_token, user_key, code))),
+            call. = FALSE)
+    FALSE
+  })
+}
+
+# Replace every occurrence of the given secrets in `text` (for logs).
+redact <- function(text, secrets) {
+  for (s in secrets) {
+    if (is.character(s) && length(s) == 1 && !is.na(s) && nchar(s) >= 4) {
+      text <- gsub(s, "<redacted>", text, fixed = TRUE)
+    }
+  }
+  text
 }
 
 #' @rdname local-authentication
@@ -382,8 +442,13 @@ send_2fa <- function(db, user_id, code, pushover_app_token,
 #'   Bootstrap; this argument no longer applies.
 #' @param language Language used for shinymanager metadata.
 #' @param timeout For \code{secure_app_local}, logical; whether to include the
-#'   inactivity-timeout script. For \code{secure_server_local}, timeout in
-#'   minutes (0 disables).
+#'   inactivity-timeout script. For \code{secure_server_local}, inactivity
+#'   timeout in minutes (0 disables).
+#'   Only real user activity on the page (mouse, keyboard, wheel, scrolling,
+#'   touches) renews the session; automatic refreshes (\code{invalidateLater},
+#'   \code{reactivePoll}, outputs recalculating) do not, so an idle session
+#'   expires even if the app keeps updating itself. Activity is reported at most
+#'   once every 15 s; the server checks for expiry every 30 s.
 #' @param head_auth Tags to add to the authentication page head.
 #' @param twofa_window Seconds shown by the cosmetic 2FA countdown (match the
 #'   server's \code{twofa_window}).
@@ -394,6 +459,13 @@ send_2fa <- function(db, user_id, code, pushover_app_token,
 #'   must carry the ids listed in \link{local-screens}; a warning names any
 #'   required id that is missing.
 #'
+#' @param logout_button Whether to show the floating logout button in the
+#'   authenticated app. Set it to \code{FALSE} to provide your own control and
+#'   call \code{\link{logout}(session)} from the server.
+#' @param device_cookie Name of the "remember this device" cookie. The cookie
+#'   is already scoped to the app's path; give each app its own name when
+#'   several authlas apps share the same host and path (e.g. on different
+#'   ports, which cookies do not distinguish).
 #' @param page_args Named list of options passed to
 #'   \code{muiMaterial::muiMaterialPage()} for the authentication page, e.g.
 #'   \code{list(useMaterialIconsFilled = TRUE)} to load the Material Icons font
@@ -412,7 +484,13 @@ secure_app_local <- function(ui,
                              head_auth = NULL,
                              login_ui = NULL,
                              twofa_ui = NULL,
-                             page_args = NULL) {
+                             page_args = NULL,
+                             logout_button = TRUE,
+                             device_cookie = "shinymanager_device") {
+  if (!is.character(device_cookie) || length(device_cookie) != 1 ||
+      !grepl("^[A-Za-z0-9_-]+$", device_cookie)) {
+    stop("`device_cookie` must be a cookie name made of letters, digits, '_' or '-'.", call. = FALSE)
+  }
   page_args <- check_page_args(page_args)
   lan <- use_language(language)
   ui <- force(ui)
@@ -431,7 +509,7 @@ secure_app_local <- function(ui,
     token <- gsub('\"', "", query$token)
 
     if (.tok$is_valid(token)) {
-      menu <- fab_button(list(
+      menu <- if (isTRUE(logout_button)) fab_button(list(
         inputId = ".shinymanager_logout",
         label = lan$get("Logout"),
         icon = icon("right-from-bracket")
@@ -442,7 +520,7 @@ secure_app_local <- function(ui,
         ui, menu, shinymanager_where("application"),
         shinymanager_language(lan$get_language()),
         singleton(tags$head(tags$script(HTML(external_logout_handler_js())))),
-        if (isTRUE(timeout)) singleton(tags$head(tags$script(src = "authlas/timeout.js")))
+        if (isTRUE(timeout)) sm_timeout_dependency()
       )
     } else {
       auth_page(
@@ -461,6 +539,7 @@ secure_app_local <- function(ui,
           conditionalPanel(condition = "output.sm_stage == 'twofa'",
                            resolve_screen(twofa_ui, default_twofa, twofa_window))
         ),
+        tags$div(id = "sm-device-cookie", `data-name` = device_cookie, style = "display:none;"),
         shinymanager_where("authentication"),
         shinymanager_language(lan$get_language())
       )
@@ -482,6 +561,24 @@ secure_app_local <- function(ui,
 #'   (see \code{\link{add_user}}/\code{\link{set_user_settings}}). Whether 2FA is
 #'   required at all is also decided per user (\code{twofa_enabled}); users with
 #'   2FA disabled log in straight after a valid password.
+#' @param max_login_failures,lockout_minutes Password throttling: after
+#'   \code{max_login_failures} failed logins for the same email (counted in
+#'   the database, so it survives reloads and new sessions) or in the same
+#'   session, further attempts are refused for \code{lockout_minutes} without
+#'   checking the password, and \code{login_locked} is shown. Unknown emails
+#'   are counted and answered exactly like wrong passwords. Use
+#'   \code{max_login_failures = Inf} to disable.
+#' @param max_resends Maximum "Resend" clicks per login attempt; one more sends
+#'   the user back to the login screen with \code{too_many_attempts}.
+#' @param max_sends,send_window_minutes At most \code{max_sends} 2FA codes are
+#'   delivered to the same user within \code{send_window_minutes} (counted in
+#'   the database, across sessions). Beyond that the user goes back to the login
+#'   screen with \code{login_locked} until the window frees up.
+#' @param timeout_warning Minutes before the inactivity timeout at which a
+#'   dialog warns that the session is about to end, with a button
+#'   (\code{timeout_continue}) that keeps it open; any real activity on the page
+#'   does the same. At most half of \code{timeout}. 0 disables the warning. Texts: \code{timeout_warning} and
+#'   \code{timeout_continue} in \code{\link{local_messages}()}.
 #' @param messages Texts shown to the user and sent through Pushover: a named
 #'   list overriding any subset of \code{\link{local_messages}()} (e.g.
 #'   \code{list(invalid_credentials = "Wrong email or password.")}). Unknown
@@ -502,6 +599,12 @@ secure_server_local <- function(check_credentials,
                                 remember_device = TRUE,
                                 device_ttl_hours = 24,
                                 timeout = 15,
+                                max_login_failures = 5,
+                                lockout_minutes = 15,
+                                max_resends = 3,
+                                max_sends = 5,
+                                send_window_minutes = 15,
+                                timeout_warning = 1,
                                 messages = NULL,
                                 session = shiny::getDefaultReactiveDomain()) {
   if (is.null(pushover_title)) pushover_title <- "C\u00f3digo de acceso"
@@ -532,7 +635,8 @@ secure_server_local <- function(check_credentials,
   })
 
   user_info_rv <- reactiveValues(result = FALSE, user = NULL, user_info = NULL)
-  rv <- reactiveValues(stage = "login", error = NULL, pending = NULL, pending_ttl = NULL)
+  rv <- reactiveValues(stage = "login", error = NULL, pending = NULL, pending_ttl = NULL,
+                       resends = 0L)
 
   # Populate user info once a valid session token is present (after reload).
   observe({
@@ -562,18 +666,80 @@ secure_server_local <- function(check_credentials,
     session$reload()
   }
 
+  # Issue and deliver a new code. Returns "ok", "failed", or "limit" (the user
+  # already got max_sends codes within send_window_minutes; attr "until" = when
+  # the oldest of them leaves the window).
+  send_window_sec <- send_window_minutes * 60
   start_2fa <- function(user_id) {
+    recent <- with_con(db, function(con) db_recent_sends(con, user_id, send_window_sec))
+    if (length(recent) >= max_sends) {
+      return(structure("limit", until = recent[length(recent) - max_sends + 1] + send_window_sec))
+    }
     code <- generate_2fa_code()
     with_con(db, function(con) db_set_twofa(con, user_id, hash_password(code)))
-    send_2fa(db, user_id, code, pushover_app_token, pushover_title, msg$pushover_message)
+    ok <- isTRUE(send_2fa(db, user_id, code, pushover_app_token, pushover_title,
+                          msg$pushover_message))
+    if (ok) with_con(db, function(con) db_record_send(con, user_id))
+    if (ok) "ok" else "failed"
+  }
+
+  # Back to the login screen, dropping the pending 2FA challenge.
+  back_to_login <- function(error) {
+    rv$error <- error
+    rv$stage <- "login"
+    rv$pending <- NULL
+    rv$resends <- 0L
+  }
+
+  # Password throttling (per email in the database, per session in memory).
+  throttle_on <- is.finite(max_login_failures) && max_login_failures > 0
+  lockout_sec <- lockout_minutes * 60
+  session_failures <- 0L
+  session_locked_until <- 0
+  locked_message <- function(until) {
+    fill_msg(msg$login_locked, "%d", max(1, ceiling((until - now_epoch()) / 60)))
   }
 
   # Step 1: credentials.
   observeEvent(input$sm_login, {
+    email_key <- normalize_email(input$sm_email)
+    if (throttle_on) {
+      if (session_locked_until > now_epoch()) {
+        rv$error <- locked_message(session_locked_until)
+        return()
+      }
+      if (nzchar(email_key)) {
+        locked <- with_con(db, function(con) db_login_locked_until(con, email_key))
+        if (!is.na(locked)) {
+          rv$error <- locked_message(locked)
+          return()
+        }
+      }
+    }
     res <- check_credentials(input$sm_email, input$sm_password)
     if (!isTRUE(res$result) || !isTRUE(res$authorized)) {
       rv$error <- msg$invalid_credentials
+      if (throttle_on) {
+        locks <- numeric(0)
+        session_failures <<- session_failures + 1L
+        if (session_failures >= max_login_failures) {
+          session_locked_until <<- now_epoch() + lockout_sec
+          session_failures <<- 0L
+          locks <- session_locked_until
+        }
+        if (nzchar(email_key)) {
+          locks <- c(locks, with_con(db, function(con) {
+            db_login_failure(con, email_key, max_login_failures, lockout_sec)
+          }))
+        }
+        locks <- locks[!is.na(locks)]
+        if (length(locks)) rv$error <- locked_message(max(locks))
+      }
       return()
+    }
+    if (throttle_on) {
+      session_failures <<- 0L
+      if (nzchar(email_key)) with_con(db, function(con) db_login_success(con, email_key))
     }
     rv$pending <- res$user_info
     uid <- res$user_info$user_id
@@ -600,9 +766,15 @@ secure_server_local <- function(check_credentials,
 
     if (remembered) {
       finish_login(res$user_info)
-    } else if (start_2fa(uid)) {
+      return()
+    }
+    sent <- start_2fa(uid)
+    if (identical(as.vector(sent), "ok")) {
       rv$error <- NULL
+      rv$resends <- 0L
       rv$stage <- "twofa"
+    } else if (identical(as.vector(sent), "limit")) {
+      back_to_login(locked_message(attr(sent, "until")))
     } else {
       rv$error <- msg$send_failed
     }
@@ -660,8 +832,17 @@ secure_server_local <- function(check_credentials,
 
   observeEvent(input$sm_2fa_resend, {
     uid <- rv$pending$user_id
-    if (!is.null(uid) && start_2fa(uid)) {
+    if (is.null(uid)) { back_to_login(NULL); return() }
+    if (rv$resends >= max_resends) {
+      back_to_login(msg$too_many_attempts)
+      return()
+    }
+    sent <- start_2fa(uid)
+    if (identical(as.vector(sent), "ok")) {
+      rv$resends <- rv$resends + 1L
       rv$error <- NULL
+    } else if (identical(as.vector(sent), "limit")) {
+      back_to_login(locked_message(attr(sent, "until")))
     } else {
       rv$error <- msg$resend_failed
     }
@@ -673,35 +854,19 @@ secure_server_local <- function(check_credentials,
     rv$pending <- NULL
   }, ignoreInit = TRUE)
 
-  # Logout.
-  observeEvent(input$.shinymanager_logout, {
-    token <- getToken(session = session)
-    if (is.null(token)) token <- token_start
-    logout_logs(token)
-    .tok$remove(token)
-    clearQueryString(session = session)
-    session$reload()
-  }, ignoreInit = TRUE)
-
-  # Inactivity timeout (same mechanism as the external variant).
+  # Inactivity timeout and revocation (shared with the external variant).
   .tok$set_timeout(timeout)
-  if (timeout > 0) {
-    observeEvent(input$.shinymanager_timeout, {
-      token <- getToken(session = session)
-      if (is.null(token)) token <- token_start
-      if (!is.null(token) && !.tok$is_valid_timeout(token, update = TRUE)) {
-        .tok$remove(token); clearQueryString(session = session); session$reload()
-      }
-    })
-    observe({
-      invalidateLater(30000, session)
-      token <- getToken(session = session)
-      if (is.null(token)) token <- token_start
-      if (!is.null(token) && !.tok$is_valid_timeout(token, update = FALSE)) {
-        .tok$remove(token); clearQueryString(session = session); session$reload()
-      }
-    })
+  watcher <- watch_session(session, token_start, timeout, warning = timeout_warning,
+                           texts = list(text = msg$timeout_warning, button = msg$timeout_continue))
+
+  # Logout (floating button, or logout(session) from the app).
+  session$userData$authlas_logout <- function() {
+    token <- getToken(session = session) %||% token_start
+    logout_logs(token)
+    watcher$close(token = token)
   }
+  observeEvent(input$.shinymanager_logout, session$userData$authlas_logout(),
+               ignoreInit = TRUE)
 
   user_info_rv
 }

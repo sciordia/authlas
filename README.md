@@ -138,9 +138,12 @@ shinyApp(ui, server)
 ```
 
 - **Passwords** are hashed one-way with Argon2id (`sodium`).
-- **Pushover user keys** are encrypted (reversible, AES-CBC via `openssl`) with the
-  master key from the `AUTHLAS_KEY` environment variable (the legacy
-  `SHINYMANAGER_KEY` is still honored as a fallback).
+- **Pushover user keys** are encrypted with authenticated encryption (libsodium
+  secretbox, XSalsa20-Poly1305, via `sodium`) under the master key from the
+  `AUTHLAS_KEY` environment variable (the legacy `SHINYMANAGER_KEY` is still
+  honored as a fallback). Keys stored by authlas < 0.6 (AES-CBC) are still read,
+  and are rewritten in the new format after the first successful 2FA send;
+  `reencrypt_secrets(db)` rewrites all of them at once.
 - Set `PUSHOVER_APP` to your Pushover application (API) token.
 
 ### Custom screens and messages
@@ -176,10 +179,62 @@ secure_server_local(check_credentials_local(db), db = db,
 Full example (incl. a no-Pushover testing tip):
 `system.file("examples", "local_auth.R", package = "authlas")`.
 
+### Brute-force protection
+
+- **Passwords:** after `max_login_failures` (default 5) failures for the same email
+  or in the same session, logins are refused for `lockout_minutes` (default 15)
+  without hashing anything. Unknown emails get the same answer, in about the same
+  time, as wrong passwords.
+- **2FA:** at most `max_resends` (default 3) resends per login, and `max_sends`
+  (default 5) codes per user every `send_window_minutes` (default 15).
+
+The counters live in the database (`login_attempts`, `twofa_sends`), so they hold
+across reloads and sessions. Databases from older versions get the new tables
+automatically, once per process.
+
+### Managing users
+
+Use the API instead of SQL on authlas' tables; `user` is a `user_id` or an email:
+
+```r
+get_user(db, "user@example.org")            # public data, never secrets
+set_password(db, "user@example.org", "N3w-secret",
+             except = current_token())      # also closes the user's other sessions
+set_role(db, "user@example.org", "admin")
+set_twofa(db, "user@example.org", "<pushover-key>")  # NULL disables 2FA
+count_devices(db, "user@example.org"); forget_devices(db, "user@example.org")
+delete_user(db, "user@example.org")         # user, devices, codes and sessions
+```
+
+`revoke_sessions(user_id, except = NULL)` closes all open sessions of a user at
+once (e.g. "log out my other sessions").
+
+### Remembered devices
+
+The "remember this device" cookie is scoped to the app's path and marked `Secure`
+over https; the database stores only its SHA-256. Give each app its own cookie
+name with `secure_app_local(device_cookie = "myapp_device")` when several apps
+share host and path.
+
+## Inactivity timeout
+
+`secure_server_*(timeout = 15)` closes a session after 15 minutes without user
+activity on the page (mouse, keyboard, wheel, scroll, touch). Automatic refreshes
+(`invalidateLater`, `reactivePoll`, outputs recalculating) do not count, so an idle
+tab of a self-refreshing app does expire.
+
+One minute before (`timeout_warning = 1`; `0` disables it) a dialog counts down
+the seconds left with a button that keeps the session open; any activity on the
+page does the same. Its texts are `timeout_warning` / `timeout_continue` in
+`local_messages()` for the local variant, and follow `language` in the external
+one.
+
 ## Logout
 
 Both variants render a floating logout button (`fab_button()`) that removes the
-local session token. In the external variant, supplying `logout_url` redirects
+local session token. To use your own control instead, pass
+`logout_button = FALSE` to `secure_app_*()` and call `logout(session)` from the
+server. In the external variant, supplying `logout_url` redirects
 the browser to the provider's logout URL after clearing the token; alternatively
 `logout_callback = "globalFnName"` calls a JavaScript function:
 
@@ -199,9 +254,14 @@ welcome_panel()
 # Local / server variant
 secure_app_local(); secure_server_local(); check_credentials_local()
 create_user_db(); add_user(); set_user_settings()
-hash_password(); verify_password(); encrypt_secret(); decrypt_secret()
+get_user(); set_password(); set_role(); set_twofa(); delete_user()
+count_devices(); forget_devices()
+local_login_ui(); local_twofa_ui(); local_twofa_cells(); local_twofa_timer()
+local_centered(); local_messages()
+hash_password(); verify_password(); encrypt_secret(); decrypt_secret(); reencrypt_secrets()
 
 # Shared
+logout(); revoke_sessions(); current_token()
 fab_button(); use_language(); set_labels(); get_labels()
 ```
 
