@@ -177,7 +177,8 @@ create_user_db <- function(dbdir, overwrite = FALSE) {
 #'   Server-only; never used in webR.
 #'
 #' @param dbdir Path to the duckdb file, or an open DBIConnection.
-#' @param email User email (login id, unique).
+#' @param email User email (login id, unique). Stored trimmed and in lower
+#'   case; an email that differs from an existing one only in case is refused.
 #' @param password Plain-text password (hashed before storage).
 #' @param pushover_user_key The user's Pushover user key (encrypted before
 #'   storage). Required to deliver the 2FA code.
@@ -205,9 +206,16 @@ add_user <- function(dbdir, email, password,
                      device_ttl_hours = NULL,
                      user_id = NULL) {
   if (is.null(user_id)) user_id <- generate_device_token()
+  # Stored normalized (trimmed, lower case): logins compare lower(email), so
+  # "A@x" and "a@x" must not become two accounts.
+  email <- normalize_email(email)
+  if (!nzchar(email)) stop("`email` must be a non-empty string.", call. = FALSE)
   profile_json <- if (length(profile)) as.character(jsonlite::toJSON(profile, auto_unbox = TRUE)) else NA_character_
   pk_enc <- if (is.null(pushover_user_key)) NA_character_ else encrypt_secret(pushover_user_key)
   with_con(dbdir, function(con) {
+    dup <- DBI::dbGetQuery(con, "SELECT count(*) AS n FROM users WHERE lower(email) = ?",
+                           params = list(email))$n
+    if (dup > 0) stop(sprintf("A user with email '%s' already exists.", email), call. = FALSE)
     DBI::dbExecute(
       con,
       "INSERT INTO users (user_id, email, name, role, password_hash, pushover_user_key_enc, profile, twofa_enabled, device_ttl_hours, created_at)

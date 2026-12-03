@@ -143,3 +143,15 @@ test_that("expired device tokens are purged when a device is added or checked", 
   db_check_device(con, "some-other-token")                             # login check purges
   expect_equal(n_dev(), 0)
 })
+
+test_that("add_user() normalizes emails and refuses case-only duplicates", {
+  skip_if_no_db()
+  withr::local_envvar(AUTHLAS_KEY = "test-master-key-123")
+  dbf <- tempfile(fileext = ".duckdb")
+  create_user_db(dbf)
+  add_user(dbf, email = "  Ana.Lopez@Example.ORG ", password = "S3cr3t!")
+  expect_identical(get_user(dbf, "ana.lopez@example.org")$email, "ana.lopez@example.org")
+  expect_error(add_user(dbf, email = "ANA.LOPEZ@example.org", password = "x"), "already exists")
+  expect_error(add_user(dbf, email = "  ", password = "x"), "non-empty")
+  expect_true(check_credentials_local(dbf)("Ana.Lopez@example.org", "S3cr3t!")$result)
+})
