@@ -11,6 +11,8 @@ local_messages(...)
 \describe{
   \item{\code{invalid_credentials}}{Wrong email/password or unauthorized
     user.}
+  \item{\code{login_locked}}{Too many failed logins for this email or
+    session; \code{\%d} is replaced by the minutes left.}
   \item{\code{send_failed}}{The 2FA code could not be delivered.}
   \item{\code{resend_failed}}{The 2FA code could not be re-delivered.}
   \item{\code{code_invalid}}{No pending/already used code (back to login).}

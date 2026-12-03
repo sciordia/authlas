@@ -41,6 +41,21 @@ now_epoch <- function() as.numeric(Sys.time())
 db_ensure_user_settings <- function(con) {
   DBI::dbExecute(con, "ALTER TABLE users ADD COLUMN IF NOT EXISTS twofa_enabled BOOLEAN")
   DBI::dbExecute(con, "ALTER TABLE users ADD COLUMN IF NOT EXISTS device_ttl_hours DOUBLE")
+  db_create_login_attempts(con)
+  invisible(TRUE)
+}
+
+# Failed password attempts per (normalized) email, so the lockout survives page
+# reloads and new sessions. Rows exist for unknown emails too, so the response
+# does not reveal which accounts exist.
+db_create_login_attempts <- function(con) {
+  DBI::dbExecute(con, "
+    CREATE TABLE IF NOT EXISTS login_attempts (
+      email TEXT PRIMARY KEY,
+      failures INTEGER,
+      last_failure_at DOUBLE,
+      locked_until DOUBLE
+    )")
   invisible(TRUE)
 }
 
@@ -53,8 +68,9 @@ generate_device_token <- function() {
 #' @title Create the local credentials database
 #'
 #' @description Create the duckdb file and the authentication tables used by the
-#'   local (server) variant: \code{users}, \code{twofa_codes} and
-#'   \code{device_tokens}. Server-only; never used in webR.
+#'   local (server) variant: \code{users}, \code{twofa_codes},
+#'   \code{device_tokens} and \code{login_attempts}. Server-only; never used in
+#'   webR.
 #'
 #' @param dbdir Path to the duckdb file.
 #' @param overwrite If \code{TRUE}, drop existing authentication tables first.
@@ -65,7 +81,7 @@ generate_device_token <- function() {
 create_user_db <- function(dbdir, overwrite = FALSE) {
   with_con(dbdir, function(con) {
     if (isTRUE(overwrite)) {
-      for (tb in c("users", "twofa_codes", "device_tokens")) {
+      for (tb in c("users", "twofa_codes", "device_tokens", "login_attempts")) {
         DBI::dbExecute(con, sprintf("DROP TABLE IF EXISTS %s", tb))
       }
     }
@@ -91,6 +107,7 @@ create_user_db <- function(dbdir, overwrite = FALSE) {
         attempts INTEGER,
         consumed BOOLEAN
       )")
+    db_create_login_attempts(con)
     DBI::dbExecute(con, "
       CREATE TABLE IF NOT EXISTS device_tokens (
         device_token TEXT PRIMARY KEY,
@@ -254,6 +271,45 @@ db_check_device <- function(con, device_token) {
   DBI::dbExecute(con, "UPDATE device_tokens SET last_used_at = ? WHERE device_token = ?",
                  params = list(now_epoch(), device_token))
   res$user_id[1]
+}
+
+# --- login throttling -------------------------------------------------------
+
+# Epoch seconds until which `email` is locked out, or NA if it is not locked.
+db_login_locked_until <- function(con, email) {
+  res <- DBI::dbGetQuery(con, "SELECT locked_until FROM login_attempts WHERE email = ?",
+                         params = list(email))
+  if (nrow(res) == 0 || is.na(res$locked_until[1]) || res$locked_until[1] <= now_epoch()) {
+    return(NA_real_)
+  }
+  res$locked_until[1]
+}
+
+# Record a failed attempt for `email`; after `max_failures` failures within
+# `lockout_sec` the email is locked for `lockout_sec`. Returns the lock end
+# (epoch seconds) or NA. Stale rows are purged on the way.
+db_login_failure <- function(con, email, max_failures, lockout_sec) {
+  now <- now_epoch()
+  DBI::dbExecute(con, "DELETE FROM login_attempts WHERE last_failure_at < ? AND
+                         (locked_until IS NULL OR locked_until < ?)",
+                 params = list(now - lockout_sec, now))
+  res <- DBI::dbGetQuery(con, "SELECT failures FROM login_attempts WHERE email = ?",
+                         params = list(email))
+  failures <- if (nrow(res) == 0 || is.na(res$failures[1])) 1L else res$failures[1] + 1L
+  locked_until <- NA_real_
+  if (failures >= max_failures) {
+    locked_until <- now + lockout_sec
+    failures <- 0L
+  }
+  DBI::dbExecute(con, "INSERT OR REPLACE INTO login_attempts (email, failures, last_failure_at, locked_until)
+                         VALUES (?, ?, ?, ?)",
+                 params = list(email, as.integer(failures), now, locked_until))
+  locked_until
+}
+
+db_login_success <- function(con, email) {
+  DBI::dbExecute(con, "DELETE FROM login_attempts WHERE email = ?", params = list(email))
+  invisible(TRUE)
 }
 
 db_remove_device <- function(con, device_token) {

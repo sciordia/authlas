@@ -26,11 +26,17 @@
 check_credentials_local <- function(db, allowed_roles = NULL) {
   force(db)
   function(user, password = NULL) {
-    email <- as.character(user)
-    row <- with_con(db, function(con) db_get_user(con, email))
+    email <- normalize_email(user)
+    password <- if (is.null(password) || !length(password) || is.na(password[1])) "" else as.character(password[1])
+    row <- if (nzchar(email)) with_con(db, function(con) db_get_user(con, email)) else NULL
 
     fail <- list(result = FALSE, expired = FALSE, authorized = FALSE, user_info = NULL)
-    if (is.null(row)) return(fail)
+    if (is.null(row)) {
+      # Same work (and so about the same time) as for an existing user, so the
+      # response time does not reveal which emails have an account.
+      verify_password(password, dummy_password_hash())
+      return(fail)
+    }
     if (!verify_password(password, row$password_hash)) return(fail)
     if (!is.null(allowed_roles) && !isTRUE(tolower(row$role) %in% tolower(allowed_roles))) {
       return(fail)
@@ -58,6 +64,15 @@ check_credentials_local <- function(db, allowed_roles = NULL) {
     list(result = TRUE, expired = FALSE, authorized = TRUE, user_info = info,
          twofa_enabled = twofa_enabled, device_ttl_hours = device_ttl_hours)
   }
+}
+
+# Argon2id hash of a random password, computed once per process; unknown emails
+# are verified against it so they cost the same as a wrong password.
+dummy_password_hash <- function() {
+  if (is.null(.authlas_state$dummy_hash)) {
+    .authlas_state$dummy_hash <- hash_password(random_token(16))
+  }
+  .authlas_state$dummy_hash
 }
 
 # --- screens (muiMaterial) -------------------------------------------------
@@ -298,6 +313,8 @@ check_screen_ids <- function(screen, ids, arg) {
 #'   \describe{
 #'     \item{\code{invalid_credentials}}{Wrong email/password or unauthorized
 #'       user.}
+#'     \item{\code{login_locked}}{Too many failed logins for this email or
+#'       session; \code{\%d} is replaced by the minutes left.}
 #'     \item{\code{send_failed}}{The 2FA code could not be delivered.}
 #'     \item{\code{resend_failed}}{The 2FA code could not be re-delivered.}
 #'     \item{\code{code_invalid}}{No pending/already used code (back to login).}
@@ -320,6 +337,7 @@ check_screen_ids <- function(screen, ids, arg) {
 local_messages <- function(...) {
   defaults <- list(
     invalid_credentials = "Credenciales no v\u00e1lidas.",
+    login_locked = "Demasiados intentos de acceso. Espera %d minutos y vuelve a intentarlo.",
     send_failed = "No se pudo enviar el c\u00f3digo de verificaci\u00f3n.",
     resend_failed = "No se pudo reenviar el c\u00f3digo.",
     code_invalid = "El c\u00f3digo ya no es v\u00e1lido. Vuelve a iniciar sesi\u00f3n.",
@@ -487,6 +505,13 @@ secure_app_local <- function(ui,
 #'   (see \code{\link{add_user}}/\code{\link{set_user_settings}}). Whether 2FA is
 #'   required at all is also decided per user (\code{twofa_enabled}); users with
 #'   2FA disabled log in straight after a valid password.
+#' @param max_login_failures,lockout_minutes Password throttling: after
+#'   \code{max_login_failures} failed logins for the same email (counted in
+#'   the database, so it survives reloads and new sessions) or in the same
+#'   session, further attempts are refused for \code{lockout_minutes} without
+#'   checking the password, and \code{login_locked} is shown. Unknown emails
+#'   are counted and answered exactly like wrong passwords. Use
+#'   \code{max_login_failures = Inf} to disable.
 #' @param messages Texts shown to the user and sent through Pushover: a named
 #'   list overriding any subset of \code{\link{local_messages}()} (e.g.
 #'   \code{list(invalid_credentials = "Wrong email or password.")}). Unknown
@@ -507,6 +532,8 @@ secure_server_local <- function(check_credentials,
                                 remember_device = TRUE,
                                 device_ttl_hours = 24,
                                 timeout = 15,
+                                max_login_failures = 5,
+                                lockout_minutes = 15,
                                 messages = NULL,
                                 session = shiny::getDefaultReactiveDomain()) {
   if (is.null(pushover_title)) pushover_title <- "C\u00f3digo de acceso"
@@ -573,12 +600,58 @@ secure_server_local <- function(check_credentials,
     send_2fa(db, user_id, code, pushover_app_token, pushover_title, msg$pushover_message)
   }
 
+  # Bring databases created by older versions up to date (new columns/tables).
+  with_con(db, db_ensure_user_settings)
+
+  # Password throttling (per email in the database, per session in memory).
+  throttle_on <- is.finite(max_login_failures) && max_login_failures > 0
+  lockout_sec <- lockout_minutes * 60
+  session_failures <- 0L
+  session_locked_until <- 0
+  locked_message <- function(until) {
+    fill_msg(msg$login_locked, "%d", max(1, ceiling((until - now_epoch()) / 60)))
+  }
+
   # Step 1: credentials.
   observeEvent(input$sm_login, {
+    email_key <- normalize_email(input$sm_email)
+    if (throttle_on) {
+      if (session_locked_until > now_epoch()) {
+        rv$error <- locked_message(session_locked_until)
+        return()
+      }
+      if (nzchar(email_key)) {
+        locked <- with_con(db, function(con) db_login_locked_until(con, email_key))
+        if (!is.na(locked)) {
+          rv$error <- locked_message(locked)
+          return()
+        }
+      }
+    }
     res <- check_credentials(input$sm_email, input$sm_password)
     if (!isTRUE(res$result) || !isTRUE(res$authorized)) {
       rv$error <- msg$invalid_credentials
+      if (throttle_on) {
+        locks <- numeric(0)
+        session_failures <<- session_failures + 1L
+        if (session_failures >= max_login_failures) {
+          session_locked_until <<- now_epoch() + lockout_sec
+          session_failures <<- 0L
+          locks <- session_locked_until
+        }
+        if (nzchar(email_key)) {
+          locks <- c(locks, with_con(db, function(con) {
+            db_login_failure(con, email_key, max_login_failures, lockout_sec)
+          }))
+        }
+        locks <- locks[!is.na(locks)]
+        if (length(locks)) rv$error <- locked_message(max(locks))
+      }
       return()
+    }
+    if (throttle_on) {
+      session_failures <<- 0L
+      if (nzchar(email_key)) with_con(db, function(con) db_login_success(con, email_key))
     }
     rv$pending <- res$user_info
     uid <- res$user_info$user_id

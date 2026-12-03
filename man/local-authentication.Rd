@@ -31,6 +31,8 @@ secure_server_local(
   remember_device = TRUE,
   device_ttl_hours = 24,
   timeout = 15,
+  max_login_failures = 5,
+  lockout_minutes = 15,
   messages = NULL,
   session = shiny::getDefaultReactiveDomain()
 )
@@ -93,6 +95,14 @@ used for users that have no per-user \code{device_ttl_hours} of their own
 (see \code{\link{add_user}}/\code{\link{set_user_settings}}). Whether 2FA is
 required at all is also decided per user (\code{twofa_enabled}); users with
 2FA disabled log in straight after a valid password.}
+
+\item{max_login_failures, lockout_minutes}{Password throttling: after
+\code{max_login_failures} failed logins for the same email (counted in
+the database, so it survives reloads and new sessions) or in the same
+session, further attempts are refused for \code{lockout_minutes} without
+checking the password, and \code{login_locked} is shown. Unknown emails
+are counted and answered exactly like wrong passwords. Use
+\code{max_login_failures = Inf} to disable.}
 
 \item{messages}{Texts shown to the user and sent through Pushover: a named
 list overriding any subset of \code{\link{local_messages}()} (e.g.

@@ -16,6 +16,7 @@ Invisibly, \code{dbdir}.
 }
 \description{
 Create the duckdb file and the authentication tables used by the
-  local (server) variant: \code{users}, \code{twofa_codes} and
-  \code{device_tokens}. Server-only; never used in webR.
+  local (server) variant: \code{users}, \code{twofa_codes},
+  \code{device_tokens} and \code{login_attempts}. Server-only; never used in
+  webR.
 }
