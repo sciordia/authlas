@@ -245,6 +245,25 @@ page does the same. Its texts are `timeout_warning` / `timeout_continue` in
 `local_messages()` for the local variant, and follow `language` in the external
 one.
 
+The dialog is styled by `timeout.css` through CSS variables, and every authlas
+selector has zero specificity (`:where()`), so any rule of the app wins without
+`!important`:
+
+```css
+:root {
+  --authlas-timeout-bg: #222;            /* box background (#fff) */
+  --authlas-timeout-fg: #eee;            /* text (rgba(0,0,0,.87)) */
+  --authlas-timeout-accent: #90caf9;     /* button (#1976d2) */
+  --authlas-timeout-accent-fg: #000;     /* button text (#fff) */
+}
+/* also: --authlas-timeout-backdrop, -radius, -button-radius, -font, -shadow,
+   -button-transform; or target the classes .authlas-timeout,
+   .authlas-timeout__dialog, __text, __actions, __button */
+```
+
+Generic rules of the app apply too: with Bootstrap loaded, its `button` reset
+makes the button text normal case and 16px.
+
 ## Logout
 
 Both variants render a floating logout button (`fab_button()`) that removes the

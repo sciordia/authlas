@@ -19,13 +19,15 @@ sm_auth_dependency <- function(stylesheet = NULL, script = NULL, head_auth = NUL
   )
 }
 
-# The inactivity script of the authenticated app (versioned URL, see above).
+# The inactivity script of the authenticated app and the style of its warning
+# dialog (versioned URLs, see above).
 sm_timeout_dependency <- function() {
   htmltools::htmlDependency(
     name = "authlas-timeout",
     version = as.character(utils::packageVersion("authlas")),
     src = c(file = assets_dir()),
     script = "timeout.js",
+    stylesheet = "timeout.css",   # look of the warning dialog (CSS variables)
     all_files = FALSE
   )
 }

@@ -39,3 +39,51 @@ test_that("timeout.js handles the warning dialog messages", {
   expect_match(js, "addCustomMessageHandler('authlas_timeout_hide'", fixed = TRUE)
   expect_match(js, "role', 'alertdialog'", fixed = TRUE)
 })
+
+test_that("the warning dialog uses classes, not inline styles", {
+  js <- paste(readLines(system.file("assets", "timeout.js", package = "authlas")), collapse = "\n")
+  code <- gsub("//[^\n]*", "", js)
+  expect_false(grepl("cssText|\\.style\\b|setAttribute\\('style'", code))
+  for (cls in c("authlas-timeout", "authlas-timeout__dialog", "authlas-timeout__text",
+                "authlas-timeout__actions", "authlas-timeout__button")) {
+    expect_match(code, paste0("'", cls, "'"), fixed = TRUE, info = cls)
+  }
+  expect_match(code, "DIALOG_ID = 'authlas-timeout-warning'", fixed = TRUE)   # id kept on the layer
+  for (a in c("'aria-modal', 'true'", "'aria-labelledby', TEXT_ID", "'aria-describedby', TEXT_ID")) {
+    expect_match(code, a, fixed = TRUE, info = a)
+  }
+  # protocol unchanged
+  expect_match(code, "addCustomMessageHandler('authlas_timeout_warning'", fixed = TRUE)
+  expect_match(code, "addCustomMessageHandler('authlas_timeout_hide'", fixed = TRUE)
+  expect_match(code, "setInputValue('.shinymanager_timeout'", fixed = TRUE)
+})
+
+test_that("timeout.css: zero-specificity selectors and the documented variables", {
+  css <- paste(readLines(system.file("assets", "timeout.css", package = "authlas")), collapse = "\n")
+  rules <- gsub("(?s)/\\*.*?\\*/", "", css, perl = TRUE)           # drop comments
+  selectors <- trimws(regmatches(rules, gregexpr("[^{}]+(?=\\{)", rules, perl = TRUE))[[1]])
+  expect_true(length(selectors) >= 5)
+  expect_true(all(grepl("^:where\\([^)]*\\)$", selectors)), info = paste(selectors, collapse = " | "))
+  defaults <- c(
+    "--authlas-timeout-backdrop" = "rgba(0, 0, 0, .45)",
+    "--authlas-timeout-bg" = "#fff",
+    "--authlas-timeout-fg" = "rgba(0, 0, 0, .87)",
+    "--authlas-timeout-accent" = "#1976d2",
+    "--authlas-timeout-accent-fg" = "#fff",
+    "--authlas-timeout-radius" = "4px",
+    "--authlas-timeout-button-radius" = "4px",
+    "--authlas-timeout-font" = "Roboto, Helvetica, Arial, sans-serif",
+    "--authlas-timeout-button-transform" = "uppercase"
+  )
+  for (v in names(defaults)) {
+    expect_match(rules, paste0("var(", v, ", ", defaults[[v]], ")"), fixed = TRUE, info = v)
+  }
+  expect_match(rules, "var(--authlas-timeout-shadow,", fixed = TRUE)
+})
+
+test_that("timeout.css is served with timeout.js", {
+  dep <- sm_timeout_dependency()
+  expect_identical(dep$stylesheet, "timeout.css")
+  expect_identical(dep$script, "timeout.js")
+  expect_true(file.exists(file.path(dep$src$file, "timeout.css")))
+})
