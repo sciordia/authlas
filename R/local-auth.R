@@ -629,9 +629,6 @@ secure_server_local <- function(check_credentials,
     rv$resends <- 0L
   }
 
-  # Bring databases created by older versions up to date (new columns/tables).
-  with_con(db, db_ensure_user_settings)
-
   # Password throttling (per email in the database, per session in memory).
   throttle_on <- is.finite(max_login_failures) && max_login_failures > 0
   lockout_sec <- lockout_minutes * 60

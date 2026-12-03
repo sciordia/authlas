@@ -27,18 +27,51 @@ db_connect <- function(dbdir) {
 
 with_con <- function(x, fn) {
   require_pkg("DBI"); require_pkg("duckdb")
-  if (inherits(x, "DBIConnection")) return(fn(x))
+  if (inherits(x, "DBIConnection")) {
+    db_migrate_once(x, db_key(x))
+    return(fn(x))
+  }
   con <- db_connect(x)
   on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
+  db_migrate_once(con, db_key(x))
   fn(con)
+}
+
+# Identity of a database for the once-per-process migration: the normalized
+# file path (from a path or a duckdb connection). NULL when there is none (e.g.
+# in-memory databases, which are fresh on every connection).
+db_key <- function(x) {
+  path <- if (inherits(x, "DBIConnection")) {
+    tryCatch(x@driver@dbdir, error = function(e) NULL)
+  } else {
+    x
+  }
+  if (!is.character(path) || length(path) != 1 || is.na(path) ||
+      path %in% c("", ":memory:")) {
+    return(NULL)
+  }
+  normalizePath(path, mustWork = FALSE)
+}
+
+# Bring a database created by an older version up to date, once per process
+# and database (DDL on every query would be wasteful). Skipped, and not
+# remembered, while the users table does not exist yet (create_user_db()).
+db_migrate_once <- function(con, key) {
+  if (!is.null(key) && key %in% .authlas_state$migrated) return(invisible(FALSE))
+  if (!DBI::dbExistsTable(con, "users")) return(invisible(FALSE))
+  db_ensure_schema(con)
+  if (!is.null(key)) .authlas_state$migrated <- union(.authlas_state$migrated, key)
+  invisible(TRUE)
 }
 
 now_epoch <- function() as.numeric(Sys.time())
 
-# Add per-user auth-policy columns if they are missing, so databases created by
-# older versions keep working without being recreated. ALTER ... ADD COLUMN IF
-# NOT EXISTS is idempotent; the `users` table always exists where this is called.
-db_ensure_user_settings <- function(con) {
+# Add the columns and tables introduced after the first release, so databases
+# created by older versions keep working without being recreated. Every
+# statement is idempotent (ADD COLUMN IF NOT EXISTS / CREATE TABLE IF NOT
+# EXISTS); the `users` table always exists where this is called. Run through
+# db_migrate_once(), not on every query.
+db_ensure_schema <- function(con) {
   DBI::dbExecute(con, "ALTER TABLE users ADD COLUMN IF NOT EXISTS twofa_enabled BOOLEAN")
   DBI::dbExecute(con, "ALTER TABLE users ADD COLUMN IF NOT EXISTS device_ttl_hours DOUBLE")
   db_create_login_attempts(con)
@@ -110,7 +143,6 @@ create_user_db <- function(dbdir, overwrite = FALSE) {
         device_ttl_hours DOUBLE,
         created_at DOUBLE
       )")
-    db_ensure_user_settings(con)
     DBI::dbExecute(con, "
       CREATE TABLE IF NOT EXISTS twofa_codes (
         user_id TEXT PRIMARY KEY,
@@ -129,6 +161,11 @@ create_user_db <- function(dbdir, overwrite = FALSE) {
         last_used_at DOUBLE,
         expires_at DOUBLE
       )")
+    # Columns/tables added after the first release, for a pre-existing users
+    # table; then remember this database as up to date.
+    db_ensure_schema(con)
+    key <- db_key(dbdir)
+    if (!is.null(key)) .authlas_state$migrated <- union(.authlas_state$migrated, key)
   })
   invisible(dbdir)
 }
@@ -171,7 +208,6 @@ add_user <- function(dbdir, email, password,
   profile_json <- if (length(profile)) as.character(jsonlite::toJSON(profile, auto_unbox = TRUE)) else NA_character_
   pk_enc <- if (is.null(pushover_user_key)) NA_character_ else encrypt_secret(pushover_user_key)
   with_con(dbdir, function(con) {
-    db_ensure_user_settings(con)
     DBI::dbExecute(
       con,
       "INSERT INTO users (user_id, email, name, role, password_hash, pushover_user_key_enc, profile, twofa_enabled, device_ttl_hours, created_at)
@@ -204,7 +240,6 @@ set_user_settings <- function(dbdir, email,
                               twofa_enabled = NULL,
                               device_ttl_hours = NULL) {
   with_con(dbdir, function(con) {
-    db_ensure_user_settings(con)
     if (!is.null(twofa_enabled)) {
       DBI::dbExecute(
         con, "UPDATE users SET twofa_enabled = ? WHERE lower(email) = lower(?)",
@@ -224,13 +259,11 @@ set_user_settings <- function(dbdir, email,
 # --- internal query helpers (operate on an open connection) ----------------
 
 db_get_user <- function(con, email) {
-  db_ensure_user_settings(con)
   res <- DBI::dbGetQuery(con, "SELECT * FROM users WHERE lower(email) = lower(?)", params = list(email))
   if (nrow(res) == 0) NULL else res[1, , drop = FALSE]
 }
 
 db_get_user_by_id <- function(con, user_id) {
-  db_ensure_user_settings(con)
   res <- DBI::dbGetQuery(con, "SELECT * FROM users WHERE user_id = ?", params = list(user_id))
   if (nrow(res) == 0) NULL else res[1, , drop = FALSE]
 }

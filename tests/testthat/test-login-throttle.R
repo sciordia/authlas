@@ -122,6 +122,7 @@ test_that("old databases gain the login_attempts table automatically", {
   con <- db_connect(dbf)
   DBI::dbExecute(con, "DROP TABLE login_attempts")   # as created by authlas <= 0.5
   DBI::dbDisconnect(con, shutdown = TRUE)
+  .authlas_state$migrated <- setdiff(.authlas_state$migrated, db_key(dbf))   # new process
   testServer(throttle_server(dbf), {
     session$setInputs(shinymanager_device = "", sm_email = "direct@example.org",
                       sm_password = "bad")

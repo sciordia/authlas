@@ -18,7 +18,6 @@ mock_url_token <- function(token, env = parent.frame()) {
     getToken = function(session = NULL) token,
     resetQueryString = function(session = NULL) invisible(NULL),
     clearQueryString = function(session = NULL) closed$n <- closed$n + 1L,
-    db_ensure_user_settings = function(con) invisible(TRUE),
     with_con = function(x, fn) invisible(NULL),
     .env = env
   )
