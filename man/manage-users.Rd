@@ -3,6 +3,7 @@
 \name{manage-users}
 \alias{manage-users}
 \alias{get_user}
+\alias{list_users}
 \alias{set_password}
 \alias{set_role}
 \alias{set_twofa}
@@ -12,6 +13,8 @@
 \title{Manage users of the local credentials database}
 \usage{
 get_user(dbdir, user)
+
+list_users(dbdir, role = NULL)
 
 set_password(dbdir, user, password, revoke = TRUE, except = NULL)
 
@@ -30,13 +33,14 @@ delete_user(dbdir, user)
 
 \item{user}{The user's \code{user_id} or email.}
 
+\item{role}{For \code{set_role()}, the new role. For \code{list_users()},
+\code{NULL} (all users) or a role to filter by (case-insensitive).}
+
 \item{password}{The new plain-text password.}
 
 \item{revoke}{Whether \code{set_password()} closes the user's open sessions.}
 
 \item{except}{Session tokens to keep open when revoking.}
-
-\item{role}{The new role.}
 
 \item{pushover_user_key}{The user's Pushover user key, or \code{NULL} to
 disable 2FA.}
@@ -45,7 +49,13 @@ disable 2FA.}
 \code{get_user()}: a list with \code{user_id}, \code{email},
   \code{name}, \code{role}, \code{profile} (list), \code{twofa_enabled},
   \code{device_ttl_hours}, \code{has_pushover_key} and \code{created_at}, or
-  \code{NULL}. \code{count_devices()}: an integer. \code{forget_devices()}:
+  \code{NULL}. \code{list_users()}: a data frame with columns \code{user_id},
+  \code{email}, \code{name} (\code{NA} if unset), \code{role},
+  \code{twofa_enabled} (logical; \code{TRUE} when unset in the database),
+  \code{device_ttl_hours} (numeric; \code{NA} = the server default),
+  \code{has_pushover_key} (logical) and \code{created_at} (epoch seconds);
+  0 rows, with those columns, when there are no users.
+  \code{count_devices()}: an integer. \code{forget_devices()}:
   invisibly, the number of devices deleted. \code{delete_user()}:
   invisibly, \code{TRUE} if the user existed. The setters: invisibly, the
   \code{user_id}; they stop with an error if the user does not exist.
@@ -59,6 +69,10 @@ Server-only; never used in webR.
 \itemize{
   \item \code{get_user()} returns the user's public data (never the password
     hash nor the Pushover key), or \code{NULL} if there is no such user.
+  \item \code{list_users()} returns the same data for every user (without
+    \code{profile}) as a data frame, ordered by name (or email when there is
+    no name), optionally only those with a given \code{role}
+    (case-insensitive).
   \item \code{set_password()} replaces the password (hashed with Argon2id),
     clears any login lockout of that email and, with \code{revoke = TRUE},
     closes the user's open sessions (\code{\link{revoke_sessions}}), except
@@ -81,6 +95,7 @@ Server-only; never used in webR.
 \dontrun{
 db <- "users.duckdb"
 get_user(db, "user@example.org")
+list_users(db, role = "admin")
 set_password(db, "user@example.org", "N3w-secret", except = current_token())
 set_role(db, "user@example.org", "admin")
 set_twofa(db, "user@example.org", pushover_user_key = "<key>")

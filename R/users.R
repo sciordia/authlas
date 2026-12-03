@@ -29,6 +29,10 @@ db_require_user <- function(con, user) {
 #' \itemize{
 #'   \item \code{get_user()} returns the user's public data (never the password
 #'     hash nor the Pushover key), or \code{NULL} if there is no such user.
+#'   \item \code{list_users()} returns the same data for every user (without
+#'     \code{profile}) as a data frame, ordered by name (or email when there is
+#'     no name), optionally only those with a given \code{role}
+#'     (case-insensitive).
 #'   \item \code{set_password()} replaces the password (hashed with Argon2id),
 #'     clears any login lockout of that email and, with \code{revoke = TRUE},
 #'     closes the user's open sessions (\code{\link{revoke_sessions}}), except
@@ -52,14 +56,21 @@ db_require_user <- function(con, user) {
 #' @param password The new plain-text password.
 #' @param revoke Whether \code{set_password()} closes the user's open sessions.
 #' @param except Session tokens to keep open when revoking.
-#' @param role The new role.
+#' @param role For \code{set_role()}, the new role. For \code{list_users()},
+#'   \code{NULL} (all users) or a role to filter by (case-insensitive).
 #' @param pushover_user_key The user's Pushover user key, or \code{NULL} to
 #'   disable 2FA.
 #'
 #' @return \code{get_user()}: a list with \code{user_id}, \code{email},
 #'   \code{name}, \code{role}, \code{profile} (list), \code{twofa_enabled},
 #'   \code{device_ttl_hours}, \code{has_pushover_key} and \code{created_at}, or
-#'   \code{NULL}. \code{count_devices()}: an integer. \code{forget_devices()}:
+#'   \code{NULL}. \code{list_users()}: a data frame with columns \code{user_id},
+#'   \code{email}, \code{name} (\code{NA} if unset), \code{role},
+#'   \code{twofa_enabled} (logical; \code{TRUE} when unset in the database),
+#'   \code{device_ttl_hours} (numeric; \code{NA} = the server default),
+#'   \code{has_pushover_key} (logical) and \code{created_at} (epoch seconds);
+#'   0 rows, with those columns, when there are no users.
+#'   \code{count_devices()}: an integer. \code{forget_devices()}:
 #'   invisibly, the number of devices deleted. \code{delete_user()}:
 #'   invisibly, \code{TRUE} if the user existed. The setters: invisibly, the
 #'   \code{user_id}; they stop with an error if the user does not exist.
@@ -68,6 +79,7 @@ db_require_user <- function(con, user) {
 #' \dontrun{
 #' db <- "users.duckdb"
 #' get_user(db, "user@example.org")
+#' list_users(db, role = "admin")
 #' set_password(db, "user@example.org", "N3w-secret", except = current_token())
 #' set_role(db, "user@example.org", "admin")
 #' set_twofa(db, "user@example.org", pushover_user_key = "<key>")
@@ -99,6 +111,37 @@ get_user <- function(dbdir, user) {
       created_at = row$created_at
     )
   })
+}
+
+#' @rdname manage-users
+#' @export
+list_users <- function(dbdir, role = NULL) {
+  if (!is.null(role) && (!is.character(role) || length(role) != 1 || is.na(role))) {
+    stop("`role` must be NULL or a single string.", call. = FALSE)
+  }
+  sql <- "SELECT user_id, email, name, role, twofa_enabled, device_ttl_hours,
+                 pushover_user_key_enc IS NOT NULL AS has_pushover_key, created_at
+            FROM users"
+  params <- list()
+  if (!is.null(role)) {
+    sql <- paste(sql, "WHERE lower(role) = lower(?)")
+    params <- list(role)
+  }
+  sql <- paste(sql, "ORDER BY lower(coalesce(name, email)), email")
+  rows <- with_con(dbdir, function(con) {
+    if (length(params)) DBI::dbGetQuery(con, sql, params = params) else DBI::dbGetQuery(con, sql)
+  })
+  data.frame(
+    user_id = as.character(rows$user_id),
+    email = as.character(rows$email),
+    name = as.character(rows$name),
+    role = as.character(rows$role),
+    twofa_enabled = ifelse(is.na(rows$twofa_enabled), TRUE, as.logical(rows$twofa_enabled)),
+    device_ttl_hours = as.numeric(rows$device_ttl_hours),
+    has_pushover_key = as.logical(rows$has_pushover_key),
+    created_at = as.numeric(rows$created_at),
+    stringsAsFactors = FALSE
+  )
 }
 
 #' @rdname manage-users

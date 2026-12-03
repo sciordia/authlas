@@ -198,6 +198,7 @@ Use the API instead of SQL on authlas' tables; `user` is a `user_id` or an email
 
 ```r
 get_user(db, "user@example.org")            # public data, never secrets
+list_users(db, role = "admin")              # the same for every user (data frame)
 set_password(db, "user@example.org", "N3w-secret",
              except = current_token())      # also closes the user's other sessions
 set_role(db, "user@example.org", "admin")
@@ -254,7 +255,7 @@ welcome_panel()
 # Local / server variant
 secure_app_local(); secure_server_local(); check_credentials_local()
 create_user_db(); add_user(); set_user_settings()
-get_user(); set_password(); set_role(); set_twofa(); delete_user()
+get_user(); list_users(); set_password(); set_role(); set_twofa(); delete_user()
 count_devices(); forget_devices()
 local_login_ui(); local_twofa_ui(); local_twofa_cells(); local_twofa_timer()
 local_centered(); local_messages()

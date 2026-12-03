@@ -150,3 +150,40 @@ test_that("set_user_settings(email = ) still works, with one deprecation warning
   expect_no_warning(set_user_settings(db, email = "bea@example.org", twofa_enabled = TRUE))
   expect_true(get_user(db, uid)$twofa_enabled)
 })
+
+test_that("list_users() lists public data, ordered by name, never secrets", {
+  skip_if_not_installed("duckdb"); skip_if_not_installed("sodium"); skip_if_not_installed("openssl")
+  withr::local_envvar(AUTHLAS_KEY = "test-master-key-123")
+  db <- tempfile(fileext = ".duckdb"); on.exit(unlink(db), add = TRUE)
+  create_user_db(db)
+  cols <- c("user_id", "email", "name", "role", "twofa_enabled", "device_ttl_hours",
+            "has_pushover_key", "created_at")
+  empty <- list_users(db)
+  expect_s3_class(empty, "data.frame")
+  expect_identical(nrow(empty), 0L)
+  expect_identical(names(empty), cols)
+  expect_identical(vapply(empty, class, ""),
+                   c(user_id = "character", email = "character", name = "character",
+                     role = "character", twofa_enabled = "logical", device_ttl_hours = "numeric",
+                     has_pushover_key = "logical", created_at = "numeric"))
+
+  u1 <- add_user(db, "zoe@example.org", "pw", name = "alba", role = "Admin", pushover_user_key = "k1")
+  u2 <- add_user(db, "bruno@example.org", "pw", role = "user", twofa_enabled = FALSE, device_ttl_hours = 8)
+  u3 <- add_user(db, "carla@example.org", "pw", name = "Carla", role = "admin")
+  with_con(db, function(con) DBI::dbExecute(con, "UPDATE users SET twofa_enabled = NULL WHERE user_id = ?",
+                                            params = list(u3)))
+  all <- list_users(db)
+  expect_identical(names(all), cols)
+  expect_identical(all$email, c("zoe@example.org", "bruno@example.org", "carla@example.org"))  # alba, bruno, Carla
+  expect_identical(all$name, c("alba", NA, "Carla"))
+  expect_identical(all$twofa_enabled, c(TRUE, FALSE, TRUE))       # NULL in the database = TRUE
+  expect_identical(all$device_ttl_hours, c(NA, 8, NA))
+  expect_identical(all$has_pushover_key, c(TRUE, FALSE, FALSE))
+  expect_true(all(all$created_at > 0))
+  expect_identical(get_user(db, u2)$twofa_enabled, all$twofa_enabled[2])
+
+  admins <- list_users(db, role = "ADMIN")
+  expect_identical(admins$user_id, c(u1, u3))
+  expect_identical(nrow(list_users(db, role = "nobody")), 0L)
+  expect_error(list_users(db, role = c("a", "b")), "single string")
+})
