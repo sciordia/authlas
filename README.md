@@ -204,6 +204,7 @@ set_password(db, "user@example.org", "N3w-secret",
 set_role(db, "user@example.org", "admin")
 set_name(db, "user@example.org", "Ana")     # NULL/NA/"" removes it
 set_twofa(db, "user@example.org", "<pushover-key>")  # NULL disables 2FA
+get_pushover_key(db, "user@example.org")    # decrypted key: a secret, server-side only
 count_devices(db, "user@example.org"); forget_devices(db, "user@example.org")
 delete_user(db, "user@example.org")         # user, devices, codes and sessions
 ```
@@ -257,7 +258,7 @@ welcome_panel()
 secure_app_local(); secure_server_local(); check_credentials_local()
 create_user_db(); add_user(); set_user_settings()
 get_user(); list_users(); set_password(); set_role(); set_name(); set_twofa()
-delete_user()
+get_pushover_key(); delete_user()
 count_devices(); forget_devices()
 local_login_ui(); local_twofa_ui(); local_twofa_cells(); local_twofa_timer()
 local_centered(); local_messages()

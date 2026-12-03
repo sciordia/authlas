@@ -210,3 +210,47 @@ test_that("set_name() changes or removes the display name", {
   expect_error(set_name(db, uid, c("a", "b")), "single string")
   expect_error(set_name(db, uid, 3), "single string")
 })
+
+test_that("get_pushover_key() decrypts the key, NULL without one", {
+  skip_if_not_installed("duckdb"); skip_if_not_installed("sodium"); skip_if_not_installed("openssl")
+  withr::local_envvar(AUTHLAS_KEY = "test-master-key-123")
+  db <- tempfile(fileext = ".duckdb"); on.exit(unlink(db), add = TRUE)
+  create_user_db(db)
+  uid <- add_user(db, "ana@example.org", "pw", pushover_user_key = "uQiRzpo4DXghDmr9QzzfQu27cmVRsG")
+  add_user(db, "bea@example.org", "pw", twofa_enabled = FALSE)
+  expect_identical(get_pushover_key(db, "ANA@example.org"), "uQiRzpo4DXghDmr9QzzfQu27cmVRsG")
+  expect_identical(get_pushover_key(db, uid), "uQiRzpo4DXghDmr9QzzfQu27cmVRsG")
+  expect_null(get_pushover_key(db, "bea@example.org"))
+  expect_error(get_pushover_key(db, "nobody@example.org"), "User not found")
+
+  # another master key: decrypt_secret()'s error, without the secret
+  withr::local_envvar(AUTHLAS_KEY = "another-key")
+  err <- tryCatch(get_pushover_key(db, uid), error = conditionMessage)
+  expect_match(err, "AUTHLAS_KEY")
+  expect_false(grepl("uQiRzpo4", err, fixed = TRUE))
+})
+
+test_that("get_pushover_key() upgrades a legacy key, and refuses garbage", {
+  skip_if_not_installed("duckdb"); skip_if_not_installed("sodium"); skip_if_not_installed("openssl")
+  withr::local_envvar(AUTHLAS_KEY = "test-master-key-123")
+  db <- tempfile(fileext = ".duckdb"); on.exit(unlink(db), add = TRUE)
+  create_user_db(db)
+  uid <- add_user(db, "ana@example.org", "pw", pushover_user_key = "x")
+  key <- openssl::sha256(charToRaw("test-master-key-123")); iv <- openssl::rand_bytes(16)
+  legacy <- paste(openssl::base64_encode(iv),
+                  openssl::base64_encode(openssl::aes_cbc_encrypt(charToRaw("uLegacyKey123"), key = key, iv = iv)),
+                  sep = ":")
+  stored <- function() with_con(db, function(con) DBI::dbGetQuery(con,
+    "SELECT pushover_user_key_enc AS k FROM users WHERE user_id = ?", params = list(uid))$k)
+  with_con(db, function(con) DBI::dbExecute(con,
+    "UPDATE users SET pushover_user_key_enc = ? WHERE user_id = ?", params = list(legacy, uid)))
+
+  # with a wrong key the legacy value is refused and left untouched
+  withr::with_envvar(c(AUTHLAS_KEY = "another-key"),
+                     expect_error(get_pushover_key(db, uid), "Could not decrypt"))
+  expect_identical(stored(), legacy)
+
+  expect_identical(get_pushover_key(db, uid), "uLegacyKey123")
+  expect_false(is_legacy_secret(stored()))
+  expect_identical(decrypt_secret(stored()), "uLegacyKey123")
+})

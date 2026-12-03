@@ -45,6 +45,14 @@ db_require_user <- function(con, user) {
 #'   \item \code{set_twofa()} enables two-factor authentication with the given
 #'     Pushover user key (stored encrypted), or disables it and deletes the key
 #'     (and any pending code) when \code{pushover_user_key = NULL}.
+#'   \item \code{get_pushover_key()} returns the user's Pushover user key,
+#'     decrypted, or \code{NULL} if they have none: for the app's own
+#'     notifications, or to show it masked. \strong{It returns a secret}: use
+#'     it only on the server, and never send it whole to the browser (show e.g.
+#'     only its last 4 characters). A key stored by authlas < 0.6 is rewritten
+#'     in the current format on the way. If the key cannot be decrypted (another
+#'     \code{AUTHLAS_KEY}, or altered data) it stops with the error of
+#'     \code{\link{decrypt_secret}()}, which never contains the secret.
 #'   \item \code{count_devices()} counts the user's remembered devices that are
 #'     still valid; \code{forget_devices()} deletes all of them, so the next
 #'     login asks for the 2FA code again.
@@ -75,6 +83,7 @@ db_require_user <- function(con, user) {
 #'   \code{device_ttl_hours} (numeric; \code{NA} = the server default),
 #'   \code{has_pushover_key} (logical) and \code{created_at} (epoch seconds);
 #'   0 rows, with those columns, when there are no users.
+#'   \code{get_pushover_key()}: a string or \code{NULL}.
 #'   \code{count_devices()}: an integer. \code{forget_devices()}:
 #'   invisibly, the number of devices deleted. \code{delete_user()}:
 #'   invisibly, \code{TRUE} if the user existed. The setters: invisibly, the
@@ -89,6 +98,8 @@ db_require_user <- function(con, user) {
 #' set_role(db, "user@example.org", "admin")
 #' set_name(db, "user@example.org", "Ana L\u00f3pez")
 #' set_twofa(db, "user@example.org", pushover_user_key = "<key>")
+#' key <- get_pushover_key(db, "user@example.org")   # server-side only
+#' if (!is.null(key)) paste0("\u2022\u2022\u2022\u2022", substring(key, nchar(key) - 3))
 #' forget_devices(db, "user@example.org")
 #' delete_user(db, "user@example.org")
 #' }
@@ -216,6 +227,34 @@ set_twofa <- function(dbdir, user, pushover_user_key) {
     }
     invisible(row$user_id)
   })
+}
+
+#' @rdname manage-users
+#' @export
+get_pushover_key <- function(dbdir, user) {
+  with_con(dbdir, function(con) {
+    row <- db_require_user(con, user)
+    stored <- row$pushover_user_key_enc
+    if (is.na(stored) || !nzchar(stored)) return(NULL)
+    if (!is_legacy_secret(stored)) return(decrypt_secret(stored))
+    # Legacy AES-CBC is not authenticated: with another AUTHLAS_KEY it may
+    # "decrypt" to garbage. Only accept (and upgrade) a plausible text key.
+    key <- tryCatch(decrypt_secret(stored), error = function(e) NULL)
+    if (!plausible_secret(key)) {
+      stop("Could not decrypt the secret: it was altered or AUTHLAS_KEY is not the key it was encrypted with.",
+           call. = FALSE)
+    }
+    try(DBI::dbExecute(con, "UPDATE users SET pushover_user_key_enc = ? WHERE user_id = ?",
+                       params = list(encrypt_secret(key), row$user_id)), silent = TRUE)
+    key
+  })
+}
+
+# A decrypted legacy secret that looks like text (not the bytes produced by a
+# wrong key): non-empty, valid UTF-8, no control characters.
+plausible_secret <- function(x) {
+  is.character(x) && length(x) == 1 && !is.na(x) && nzchar(x) && validUTF8(x) &&
+    !grepl("[[:cntrl:]]", x, useBytes = TRUE)
 }
 
 #' @rdname manage-users

@@ -8,6 +8,7 @@
 \alias{set_role}
 \alias{set_name}
 \alias{set_twofa}
+\alias{get_pushover_key}
 \alias{count_devices}
 \alias{forget_devices}
 \alias{delete_user}
@@ -24,6 +25,8 @@ set_role(dbdir, user, role)
 set_name(dbdir, user, name)
 
 set_twofa(dbdir, user, pushover_user_key)
+
+get_pushover_key(dbdir, user)
 
 count_devices(dbdir, user)
 
@@ -61,6 +64,7 @@ disable 2FA.}
   \code{device_ttl_hours} (numeric; \code{NA} = the server default),
   \code{has_pushover_key} (logical) and \code{created_at} (epoch seconds);
   0 rows, with those columns, when there are no users.
+  \code{get_pushover_key()}: a string or \code{NULL}.
   \code{count_devices()}: an integer. \code{forget_devices()}:
   invisibly, the number of devices deleted. \code{delete_user()}:
   invisibly, \code{TRUE} if the user existed. The setters: invisibly, the
@@ -91,6 +95,14 @@ Server-only; never used in webR.
   \item \code{set_twofa()} enables two-factor authentication with the given
     Pushover user key (stored encrypted), or disables it and deletes the key
     (and any pending code) when \code{pushover_user_key = NULL}.
+  \item \code{get_pushover_key()} returns the user's Pushover user key,
+    decrypted, or \code{NULL} if they have none: for the app's own
+    notifications, or to show it masked. \strong{It returns a secret}: use
+    it only on the server, and never send it whole to the browser (show e.g.
+    only its last 4 characters). A key stored by authlas < 0.6 is rewritten
+    in the current format on the way. If the key cannot be decrypted (another
+    \code{AUTHLAS_KEY}, or altered data) it stops with the error of
+    \code{\link{decrypt_secret}()}, which never contains the secret.
   \item \code{count_devices()} counts the user's remembered devices that are
     still valid; \code{forget_devices()} deletes all of them, so the next
     login asks for the 2FA code again.
@@ -109,6 +121,8 @@ set_password(db, "user@example.org", "N3w-secret", except = current_token())
 set_role(db, "user@example.org", "admin")
 set_name(db, "user@example.org", "Ana L\u00f3pez")
 set_twofa(db, "user@example.org", pushover_user_key = "<key>")
+key <- get_pushover_key(db, "user@example.org")   # server-side only
+if (!is.null(key)) paste0("\u2022\u2022\u2022\u2022", substring(key, nchar(key) - 3))
 forget_devices(db, "user@example.org")
 delete_user(db, "user@example.org")
 }
