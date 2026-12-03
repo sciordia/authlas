@@ -1,0 +1,115 @@
+# Session lifecycle shared by both variants: token of the current session,
+# revocation, inactivity timeout.
+
+# Process-wide signal bumped by revoke_sessions(): every open session observes
+# it, so revoked sessions are closed at once instead of on the next 30 s check.
+revocation_signal <- function() {
+  if (is.null(.authlas_state$revocations)) {
+    # Created outside any session domain: a reactiveVal made inside a session
+    # is destroyed with it, which would break every later session.
+    .authlas_state$revocations <- withReactiveDomain(NULL, reactiveVal(0))
+  }
+  .authlas_state$revocations
+}
+
+notify_revocation <- function() {
+  sig <- revocation_signal()
+  sig(isolate(sig()) + 1)
+  invisible(TRUE)
+}
+
+#' Revoke the sessions of a user
+#'
+#' Removes every session token of a user, so all of their open sessions are
+#' closed (sent back to the access page) right away, and their tokens can no
+#' longer be used. Typical uses: after a password change ("log out the other
+#' sessions"), a role change, or when removing a user.
+#'
+#' @param user_id The user whose sessions are revoked: the \code{user_id} of the
+#'   local variant (see \code{\link{get_user}}), or the \code{user} (usually the
+#'   email) stored in the session for the external variant.
+#' @param except Token(s) to keep, typically \code{current_token()} so the
+#'   session making the change stays open.
+#'
+#' @return The number of sessions revoked.
+#'
+#' @examples
+#' \dontrun{
+#' # in the server, after the user changed their password:
+#' revoke_sessions(auth$user_id, except = current_token())
+#' }
+#'
+#' @export
+revoke_sessions <- function(user_id, except = NULL) {
+  if (is.null(user_id) || !length(user_id) || is.na(user_id[1])) return(0L)
+  n <- .tok$remove_user(as.character(user_id[1]), except = except)
+  if (n > 0) notify_revocation()
+  n
+}
+
+#' Session token of the current session
+#'
+#' @param session Shiny session.
+#'
+#' @return The session token of an authenticated session (the one authlas
+#'   minted at login), or \code{NULL} if the session is not authenticated or
+#'   its token is no longer valid.
+#'
+#' @seealso \code{\link{revoke_sessions}}
+#'
+#' @export
+current_token <- function(session = shiny::getDefaultReactiveDomain()) {
+  if (is.null(session)) return(NULL)
+  token <- session$userData$authlas_token
+  if (is.null(token) || !.tok$is_valid_server(token)) return(NULL)
+  token
+}
+
+# Watch an authenticated session: inactivity timeout (if `timeout` > 0) and
+# revocation (always). `token_start` is the token the session was opened with.
+# Returns an environment whose `closing` flag the caller sets when it ends the
+# session itself (logout), so the watcher does not reload on top of it.
+watch_session <- function(session, token_start, timeout) {
+  state <- new.env(parent = emptyenv())
+  state$closing <- FALSE
+  input <- session$input
+  if (!is.null(token_start) && .tok$is_valid_server(token_start)) {
+    session$userData$authlas_token <- token_start
+  }
+
+  current <- function() getToken(session = session) %||% token_start
+
+  close_session <- function(remove = TRUE, token = current()) {
+    state$closing <- TRUE
+    if (remove && !is.null(token)) .tok$remove(token)
+    clearQueryString(session = session)
+    session$reload()
+  }
+
+  if (timeout > 0) {
+    observeEvent(input$.shinymanager_timeout, {
+      token <- current()
+      if (!state$closing && !is.null(token) && !.tok$is_valid_timeout(token, update = TRUE)) {
+        close_session(token = token)
+      }
+    })
+  }
+
+  observe({
+    revocation_signal()()            # immediate reaction to revoke_sessions()
+    invalidateLater(30000, session)  # fallback for any other removal
+    token <- current()
+    if (state$closing || is.null(token)) return()
+    # Only sessions that were opened with a token are watched; the login page
+    # session (no token yet) is left alone.
+    if (is.null(session$userData$authlas_token)) return()
+    if (!.tok$is_valid_server(token)) {
+      close_session(remove = FALSE)
+    } else if (timeout > 0 && !.tok$is_valid_timeout(token, update = FALSE)) {
+      close_session(token = token)
+    }
+  })
+
+  state$close <- close_session
+  state
+}

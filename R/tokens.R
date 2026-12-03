@@ -86,6 +86,16 @@ random_token <- function(n_bytes = 32L) {
       private$tokens <- setdiff(private$tokens, token)
       invisible()
     },
+    # Remove every token whose stored user info has user_id (or user) equal to
+    # `user`, except the tokens in `except`. Returns how many were removed.
+    remove_user = function(user, except = NULL) {
+      hits <- names(Filter(function(info) {
+        identical(as.character(info$user_id), user) || identical(as.character(info$user), user)
+      }, private$tokens_user))
+      hits <- setdiff(intersect(hits, private$tokens), except)
+      for (token in hits) self$remove(token)
+      length(hits)
+    },
     reset_count = function(token) {
       private$tokens_count <- setdiff(private$tokens_count, token)
     },

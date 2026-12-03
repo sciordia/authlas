@@ -1,0 +1,92 @@
+# An "authenticated" session: the page was opened with `token` in the URL.
+open_session_server <- function(variant = c("local", "external"), timeout = 0) {
+  variant <- match.arg(variant)
+  function(input, output, session) {
+    session$userData$auth <- if (variant == "local") {
+      secure_server_local(check_credentials = function(...) list(result = FALSE),
+                          db = ":memory:", timeout = timeout)
+    } else {
+      secure_server_external(timeout = timeout)
+    }
+  }
+}
+
+mock_url_token <- function(token, env = parent.frame()) {
+  closed <- new.env()
+  closed$n <- 0L
+  local_mocked_bindings(
+    getToken = function(session = NULL) token,
+    resetQueryString = function(session = NULL) invisible(NULL),
+    clearQueryString = function(session = NULL) closed$n <- closed$n + 1L,
+    db_ensure_user_settings = function(con) invisible(TRUE),
+    with_con = function(x, fn) invisible(NULL),
+    .env = env
+  )
+  closed
+}
+
+test_that("revoke_sessions() removes a user's tokens except the given ones", {
+  t1 <- .tok$generate(); t2 <- .tok$generate(); t3 <- .tok$generate()
+  .tok$add(t1, list(user = "a@x.org", user_id = "uid-a"))
+  .tok$add(t2, list(user = "a@x.org", user_id = "uid-a"))
+  .tok$add(t3, list(user = "b@x.org", user_id = "uid-b"))
+  expect_identical(revoke_sessions("uid-a", except = t2), 1L)
+  expect_false(.tok$is_valid_server(t1))
+  expect_true(.tok$is_valid_server(t2))
+  expect_true(.tok$is_valid_server(t3))
+  # external variant: match by `user`
+  expect_identical(revoke_sessions("b@x.org"), 1L)
+  expect_false(.tok$is_valid_server(t3))
+  expect_identical(revoke_sessions("nobody"), 0L)
+  expect_identical(revoke_sessions(NULL), 0L)
+  .tok$remove(t2)
+})
+
+for (variant in c("local", "external")) {
+  test_that(paste0("revocation closes an open ", variant, " session at once"), {
+    token <- .tok$generate()
+    .tok$add(token, list(user = "a@x.org", user_id = "uid-rev"))
+    closed <- mock_url_token(token)
+    testServer(open_session_server(variant), {
+      expect_identical(current_token(session), token)
+      session$flushReact()
+      expect_identical(closed$n, 0L)
+      expect_identical(revoke_sessions("uid-rev"), 1L)
+      session$flushReact()                       # no 30 s wait needed
+      expect_identical(closed$n, 1L)
+      expect_null(current_token(session))
+    })
+  })
+}
+
+test_that("a token removed by other means closes the session on the 30 s check", {
+  token <- .tok$generate()
+  .tok$add(token, list(user = "a@x.org", user_id = "uid-30"))
+  closed <- mock_url_token(token)
+  testServer(open_session_server("local"), {
+    session$flushReact()
+    .tok$remove(token)                           # no notification
+    session$elapse(29000)
+    expect_identical(closed$n, 0L)
+    session$elapse(2000)
+    expect_identical(closed$n, 1L)
+  })
+})
+
+test_that("current_token() is NULL outside an authenticated session", {
+  expect_null(current_token(NULL))
+  closed <- mock_url_token(NULL)
+  testServer(open_session_server("local"), {
+    expect_null(current_token(session))
+  })
+})
+
+test_that("the revocation signal outlives the session that created it", {
+  .authlas_state$revocations <- NULL
+  closed <- mock_url_token(NULL)
+  testServer(open_session_server("local"), session$flushReact())   # first user ends
+  testServer(open_session_server("local"), {
+    expect_silent(session$flushReact())
+    expect_silent(notify_revocation())
+  })
+})

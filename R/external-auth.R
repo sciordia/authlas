@@ -234,12 +234,17 @@ secure_server_external <- function(check_credentials = check_credentials_externa
     }
   }, ignoreInit = FALSE)
 
+  # Inactivity timeout and revocation (shared with the local variant).
+  .tok$set_timeout(timeout)
+  watcher <- watch_session(session, token_start, timeout)
+
   observeEvent(session$input$.shinymanager_logout, {
     token <- getToken(session = session)
     if (is.null(token)) {
       token <- token_start
     }
     logout_logs(token)
+    watcher$closing <- TRUE
     .tok$remove(token)
     clearQueryString(session = session)
     if (!is.null(logout_url) || !is.null(logout_callback)) {
@@ -251,40 +256,6 @@ secure_server_external <- function(check_credentials = check_credentials_externa
       session$reload()
     }
   }, ignoreInit = TRUE)
-
-  .tok$set_timeout(timeout)
-  if (timeout > 0) {
-    observeEvent(session$input$.shinymanager_timeout, {
-      token <- getToken(session = session)
-      if (is.null(token)) {
-        token <- token_start
-      }
-      if (!is.null(token)) {
-        valid_timeout <- .tok$is_valid_timeout(token, update = TRUE)
-        if (!valid_timeout) {
-          .tok$remove(token)
-          clearQueryString(session = session)
-          session$reload()
-        }
-      }
-    })
-
-    observe({
-      invalidateLater(30000, session)
-      token <- getToken(session = session)
-      if (is.null(token)) {
-        token <- token_start
-      }
-      if (!is.null(token)) {
-        valid_timeout <- .tok$is_valid_timeout(token, update = FALSE)
-        if (!valid_timeout) {
-          .tok$remove(token)
-          clearQueryString(session = session)
-          session$reload()
-        }
-      }
-    })
-  }
 
   user_info_rv
 }
