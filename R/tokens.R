@@ -1,3 +1,28 @@
+# Random session token: 64 hex characters (256 bits).
+#
+# The token in the URL grants full access, so it must come from a cryptographic
+# generator: openssl::rand_bytes() when openssl is installed (always on the
+# server variant). openssl is only a Suggests, so the webR variant may lack it;
+# there the whole app runs in the browser and the token protects nothing on a
+# server, but it still must not depend on the app's set.seed(): the fallback
+# draws from R's generator with a private, time/pid-based seed and restores the
+# caller's RNG state afterwards.
+random_token <- function(n_bytes = 32L) {
+  if (requireNamespace("openssl", quietly = TRUE)) {
+    return(paste(sprintf("%02x", as.integer(openssl::rand_bytes(n_bytes))), collapse = ""))
+  }
+  genv <- globalenv()
+  had_seed <- exists(".Random.seed", envir = genv, inherits = FALSE)
+  if (had_seed) old_seed <- get(".Random.seed", envir = genv, inherits = FALSE)
+  on.exit({
+    if (had_seed) assign(".Random.seed", old_seed, envir = genv)
+    else if (exists(".Random.seed", envir = genv, inherits = FALSE)) rm(".Random.seed", envir = genv)
+  }, add = TRUE)
+  t <- as.numeric(Sys.time())
+  set.seed(bitwXor(as.integer((t * 1e6) %% .Machine$integer.max),
+                   as.integer((Sys.getpid() * 7919 + t %% 1e4) %% .Machine$integer.max)))
+  paste(sprintf("%02x", sample.int(256L, n_bytes, replace = TRUE) - 1L), collapse = "")
+}
 
 
 #' @importFrom R6 R6Class
@@ -7,11 +32,8 @@
     initialize = function() {
       invisible(self)
     },
-    generate = function(user) {
-      paste(
-        sample(c(letters, LETTERS, 0:9), size = 64, replace = TRUE),
-        collapse = ""
-      )
+    generate = function(user = NULL) {
+      random_token()
     },
     add = function(token, ...) {
       args <- list(...)

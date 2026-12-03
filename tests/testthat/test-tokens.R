@@ -60,3 +60,26 @@ test_that("token remove", {
   expect_silent(.tok$remove(token_two))
   expect_false(.tok$is_valid_server(token_two))
 })
+
+test_that("session tokens are cryptographic and ignore set.seed()", {
+  skip_if_not_installed("openssl")
+  set.seed(1); a <- .tok$generate("u")
+  set.seed(1); b <- .tok$generate("u")
+  expect_false(identical(a, b))
+  expect_match(a, "^[0-9a-f]{64}$")
+  # generating a token does not move the caller's RNG stream
+  set.seed(42); x1 <- runif(1)
+  set.seed(42); invisible(.tok$generate("u")); x2 <- runif(1)
+  expect_identical(x1, x2)
+})
+
+test_that("the fallback generator (no openssl) does not depend on or disturb the seed", {
+  local_mocked_bindings(requireNamespace = function(...) FALSE, .package = "base")
+  set.seed(1); a <- random_token()
+  set.seed(1); b <- random_token()
+  expect_match(a, "^[0-9a-f]{64}$")
+  expect_false(identical(a, b))
+  set.seed(42); x1 <- runif(1)
+  set.seed(42); invisible(random_token()); x2 <- runif(1)
+  expect_identical(x1, x2)
+})
