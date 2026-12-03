@@ -19,7 +19,8 @@ secure_app_local(
   login_ui = NULL,
   twofa_ui = NULL,
   page_args = NULL,
-  logout_button = TRUE
+  logout_button = TRUE,
+  device_cookie = "shinymanager_device"
 )
 
 secure_server_local(
@@ -85,6 +86,11 @@ cannot be changed.}
 \item{logout_button}{Whether to show the floating logout button in the
 authenticated app. Set it to \code{FALSE} to provide your own control and
 call \code{\link{logout}(session)} from the server.}
+
+\item{device_cookie}{Name of the "remember this device" cookie. The cookie
+is already scoped to the app's path; give each app its own name when
+several authlas apps share the same host and path (e.g. on different
+ports, which cookies do not distinguish).}
 
 \item{check_credentials}{Function returned by \code{check_credentials_local}.}
 

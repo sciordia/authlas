@@ -443,6 +443,10 @@ redact <- function(text, secrets) {
 #' @param logout_button Whether to show the floating logout button in the
 #'   authenticated app. Set it to \code{FALSE} to provide your own control and
 #'   call \code{\link{logout}(session)} from the server.
+#' @param device_cookie Name of the "remember this device" cookie. The cookie
+#'   is already scoped to the app's path; give each app its own name when
+#'   several authlas apps share the same host and path (e.g. on different
+#'   ports, which cookies do not distinguish).
 #' @param page_args Named list of options passed to
 #'   \code{muiMaterial::muiMaterialPage()} for the authentication page, e.g.
 #'   \code{list(useMaterialIconsFilled = TRUE)} to load the Material Icons font
@@ -462,7 +466,12 @@ secure_app_local <- function(ui,
                              login_ui = NULL,
                              twofa_ui = NULL,
                              page_args = NULL,
-                             logout_button = TRUE) {
+                             logout_button = TRUE,
+                             device_cookie = "shinymanager_device") {
+  if (!is.character(device_cookie) || length(device_cookie) != 1 ||
+      !grepl("^[A-Za-z0-9_-]+$", device_cookie)) {
+    stop("`device_cookie` must be a cookie name made of letters, digits, '_' or '-'.", call. = FALSE)
+  }
   page_args <- check_page_args(page_args)
   lan <- use_language(language)
   ui <- force(ui)
@@ -511,6 +520,7 @@ secure_app_local <- function(ui,
           conditionalPanel(condition = "output.sm_stage == 'twofa'",
                            resolve_screen(twofa_ui, default_twofa, twofa_window))
         ),
+        tags$div(id = "sm-device-cookie", `data-name` = device_cookie, style = "display:none;"),
         shinymanager_where("authentication"),
         shinymanager_language(lan$get_language())
       )

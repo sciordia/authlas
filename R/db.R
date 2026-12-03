@@ -76,6 +76,13 @@ db_ensure_schema <- function(con) {
   DBI::dbExecute(con, "ALTER TABLE users ADD COLUMN IF NOT EXISTS device_ttl_hours DOUBLE")
   db_create_login_attempts(con)
   db_create_twofa_sends(con)
+  # Device tokens are stored hashed since 0.6.0 (hashed = TRUE). Older rows hold
+  # the token in clear and can no longer match a cookie: drop them (those
+  # devices go through 2FA once more).
+  if (DBI::dbExistsTable(con, "device_tokens")) {
+    DBI::dbExecute(con, "ALTER TABLE device_tokens ADD COLUMN IF NOT EXISTS hashed BOOLEAN")
+    DBI::dbExecute(con, "DELETE FROM device_tokens WHERE hashed IS NULL OR NOT hashed")
+  }
   invisible(TRUE)
 }
 
@@ -159,7 +166,8 @@ create_user_db <- function(dbdir, overwrite = FALSE) {
         user_id TEXT,
         created_at DOUBLE,
         last_used_at DOUBLE,
-        expires_at DOUBLE
+        expires_at DOUBLE,
+        hashed BOOLEAN
       )")
     # Columns/tables added after the first release, for a pre-existing users
     # table; then remember this database as up to date.
@@ -307,14 +315,23 @@ db_purge_devices <- function(con) {
   DBI::dbExecute(con, "DELETE FROM device_tokens WHERE expires_at < ?", params = list(now_epoch()))
 }
 
+# The database keeps only the SHA-256 of each device token (the cookie holds
+# the token itself), so a leaked database does not hand out valid cookies.
+hash_device_token <- function(token) {
+  require_pkg("openssl")
+  as.character(openssl::sha256(as.character(token)))
+}
+
+# Create a device token for `user_id`; returns the token for the cookie.
 db_add_device <- function(con, user_id, ttl_hours = 24) {
   db_purge_devices(con)
   token <- generate_device_token()
   ts <- now_epoch()
   DBI::dbExecute(
     con,
-    "INSERT INTO device_tokens (device_token, user_id, created_at, last_used_at, expires_at) VALUES (?, ?, ?, ?, ?)",
-    params = list(token, user_id, ts, ts, ts + ttl_hours * 3600)
+    "INSERT INTO device_tokens (device_token, user_id, created_at, last_used_at, expires_at, hashed)
+     VALUES (?, ?, ?, ?, ?, TRUE)",
+    params = list(hash_device_token(token), user_id, ts, ts, ts + ttl_hours * 3600)
   )
   token
 }
@@ -324,6 +341,7 @@ db_add_device <- function(con, user_id, ttl_hours = 24) {
 db_check_device <- function(con, device_token) {
   if (is.null(device_token) || !nzchar(device_token)) return(NULL)
   db_purge_devices(con)
+  device_token <- hash_device_token(device_token)
   res <- DBI::dbGetQuery(con, "SELECT * FROM device_tokens WHERE device_token = ?", params = list(device_token))
   if (nrow(res) == 0) return(NULL)
   if (res$expires_at[1] < now_epoch()) {
@@ -393,7 +411,8 @@ db_login_success <- function(con, email) {
 
 db_remove_device <- function(con, device_token) {
   if (is.null(device_token) || !nzchar(device_token)) return(invisible(FALSE))
-  DBI::dbExecute(con, "DELETE FROM device_tokens WHERE device_token = ?", params = list(device_token))
+  DBI::dbExecute(con, "DELETE FROM device_tokens WHERE device_token = ?",
+                 params = list(hash_device_token(device_token)))
   invisible(TRUE)
 }
 
