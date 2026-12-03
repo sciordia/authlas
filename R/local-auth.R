@@ -381,7 +381,15 @@ send_2fa <- function(db, user_id, code, pushover_app_token,
                      message = "Tu c\u00f3digo de acceso es: %s") {
   require_pkg("pushoverr")
   row <- with_con(db, function(con) db_get_user_by_id(con, user_id))
-  if (is.null(row) || is.na(row$pushover_user_key_enc)) return(FALSE)
+  if (is.null(row)) {
+    warning("authlas: 2FA code not sent: unknown user.", call. = FALSE)
+    return(FALSE)
+  }
+  if (is.na(row$pushover_user_key_enc)) {
+    warning(sprintf("authlas: 2FA code not sent to %s: the user has no Pushover key.", row$email),
+            call. = FALSE)
+    return(FALSE)
+  }
   user_key <- decrypt_secret(row$pushover_user_key_enc)
   tryCatch({
     pushoverr::pushover(
@@ -389,7 +397,22 @@ send_2fa <- function(db, user_id, code, pushover_app_token,
       title = title, user = user_key, app = pushover_app_token
     )
     TRUE
-  }, error = function(e) FALSE)
+  }, error = function(e) {
+    warning(sprintf("authlas: Pushover could not deliver the 2FA code to %s: %s",
+                    row$email, redact(conditionMessage(e), c(pushover_app_token, user_key, code))),
+            call. = FALSE)
+    FALSE
+  })
+}
+
+# Replace every occurrence of the given secrets in `text` (for logs).
+redact <- function(text, secrets) {
+  for (s in secrets) {
+    if (is.character(s) && length(s) == 1 && !is.na(s) && nchar(s) >= 4) {
+      text <- gsub(s, "<redacted>", text, fixed = TRUE)
+    }
+  }
+  text
 }
 
 #' @rdname local-authentication

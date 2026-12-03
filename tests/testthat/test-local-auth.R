@@ -155,3 +155,27 @@ test_that("add_user() normalizes emails and refuses case-only duplicates", {
   expect_error(add_user(dbf, email = "  ", password = "x"), "non-empty")
   expect_true(check_credentials_local(dbf)("Ana.Lopez@example.org", "S3cr3t!")$result)
 })
+
+test_that("send_2fa() reports why Pushover failed, without secrets", {
+  skip_if_no_db()
+  skip_if_not_installed("pushoverr")
+  withr::local_envvar(AUTHLAS_KEY = "test-master-key-123")
+  dbf <- seed_db()                                   # pushover key "K"
+  add_user(dbf, email = "nokey@example.org", password = "x")
+  uid <- get_user(dbf, "sergio@example.org")$user_id
+  set_twofa(dbf, uid, "USERKEY-12345")
+  local_mocked_bindings(pushover = function(...) {
+    stop("HTTP 400: application token APPTOKEN-999 is invalid for user USERKEY-12345")
+  }, .package = "pushoverr")
+
+  expect_warning(ok <- send_2fa(dbf, uid, "123456", "APPTOKEN-999"),
+                 "could not deliver the 2FA code to sergio@example.org: HTTP 400")
+  expect_false(ok)
+  w <- tryCatch(send_2fa(dbf, uid, "123456", "APPTOKEN-999"), warning = conditionMessage)
+  expect_false(grepl("APPTOKEN-999|USERKEY-12345", w))
+  expect_match(w, "<redacted>", fixed = TRUE)
+
+  expect_warning(send_2fa(dbf, get_user(dbf, "nokey@example.org")$user_id, "1", "t"),
+                 "has no Pushover key")
+  expect_warning(send_2fa(dbf, "no-such-id", "1", "t"), "unknown user")
+})
