@@ -111,3 +111,41 @@ test_that("external keep_token sessions keep their token when they end", {
   expect_true(.tok$is_valid_server(token))
   .tok$remove(token)
 })
+
+for (variant in c("local", "external")) {
+  test_that(paste0("logout(session) logs a ", variant, " session out like the button"), {
+    token <- .tok$generate()
+    .tok$add(token, list(user = "a@x.org", user_id = "uid-logout"))
+    closed <- mock_url_token(token)
+    testServer(open_session_server(variant), {
+      session$flushReact()
+      logout(session)
+      expect_false(.tok$is_valid_server(token))
+      expect_identical(closed$n, 1L)
+      session$flushReact()                     # the watcher does not close it again
+      expect_identical(closed$n, 1L)
+    })
+  })
+}
+
+test_that("logout() refuses sessions authlas does not manage", {
+  expect_error(logout(NULL), "secure_server_local")
+  testServer(function(input, output, session) NULL, {
+    expect_error(logout(session), "secure_server_local")
+  })
+})
+
+test_that("logout_button = FALSE drops the floating button", {
+  skip_if_not_installed("muiMaterial")
+  app_html <- function(app_fun) {
+    token <- .tok$generate(); .tok$add(token, list(user = "a@x.org"))
+    on.exit(.tok$remove(token))
+    as.character(htmltools::renderTags(app_fun(list(QUERY_STRING = paste0("?token=", token))))$html)
+  }
+  for (f in list(secure_app_local, secure_app_external)) {
+    expect_match(app_html(f(ui = htmltools::div("app"))), "shinymanager_logout", fixed = TRUE)
+    html <- app_html(f(ui = htmltools::div("app"), logout_button = FALSE))
+    expect_match(html, "app", fixed = TRUE)
+    expect_false(grepl("shinymanager_logout", html, fixed = TRUE))
+  }
+})

@@ -65,6 +65,34 @@ current_token <- function(session = shiny::getDefaultReactiveDomain()) {
   token
 }
 
+#' Log the current session out
+#'
+#' Does exactly what the floating logout button does: forgets the session
+#' token and returns to the access page (or, for the external variant, follows
+#' \code{logout_url} / \code{logout_callback}). Use it from your own menu when
+#' the floating button is hidden with \code{logout_button = FALSE}.
+#'
+#' @param session Shiny session (managed by \code{\link{secure_server_local}}
+#'   or \code{\link{secure_server_external}}).
+#'
+#' @return Invisibly, \code{NULL}.
+#'
+#' @examples
+#' \dontrun{
+#' observeEvent(input$my_logout, logout(session))
+#' }
+#'
+#' @export
+logout <- function(session = shiny::getDefaultReactiveDomain()) {
+  fn <- if (!is.null(session)) session$userData$authlas_logout
+  if (!is.function(fn)) {
+    stop("logout() needs a session managed by secure_server_local() or secure_server_external().",
+         call. = FALSE)
+  }
+  fn()
+  invisible(NULL)
+}
+
 # Watch an authenticated session: inactivity timeout (if `timeout` > 0) and
 # revocation (always). `token_start` is the token the session was opened with;
 # with `remove_on_end` it is forgotten when the session ends (tab closed without

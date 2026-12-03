@@ -14,7 +14,8 @@ secure_app_external(
   theme = NULL,
   language = "en",
   timeout = TRUE,
-  page_args = NULL
+  page_args = NULL,
+  logout_button = TRUE
 )
 
 check_credentials_external(
@@ -63,6 +64,10 @@ once every 15 s; the server checks for expiry every 30 s.}
 (needed by \code{muiMaterial::Icon()} ligatures in custom screens).
 \code{useFontRoboto} defaults to \code{TRUE}; \code{suppressBootstrap}
 cannot be changed.}
+
+\item{logout_button}{Whether to show the floating logout button in the
+authenticated app. Set it to \code{FALSE} to provide your own control and
+call \code{\link{logout}(session)} from the server.}
 
 \item{allowed_users}{Character vector of allowed emails or user ids.}
 

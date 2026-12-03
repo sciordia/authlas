@@ -18,7 +18,8 @@ secure_app_local(
   head_auth = NULL,
   login_ui = NULL,
   twofa_ui = NULL,
-  page_args = NULL
+  page_args = NULL,
+  logout_button = TRUE
 )
 
 secure_server_local(
@@ -80,6 +81,10 @@ required id that is missing.}
 (needed by \code{muiMaterial::Icon()} ligatures in custom screens).
 \code{useFontRoboto} defaults to \code{TRUE}; \code{suppressBootstrap}
 cannot be changed.}
+
+\item{logout_button}{Whether to show the floating logout button in the
+authenticated app. Set it to \code{FALSE} to provide your own control and
+call \code{\link{logout}(session)} from the server.}
 
 \item{check_credentials}{Function returned by \code{check_credentials_local}.}
 

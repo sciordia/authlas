@@ -35,6 +35,9 @@
 #' @param external_input Shiny input id populated by JavaScript with the external
 #'   identity. A character email/user id or a list with \code{email}, \code{user},
 #'   \code{name}, \code{sub}, and \code{email_verified} is accepted.
+#' @param logout_button Whether to show the floating logout button in the
+#'   authenticated app. Set it to \code{FALSE} to provide your own control and
+#'   call \code{\link{logout}(session)} from the server.
 #' @param page_args Named list of options passed to
 #'   \code{muiMaterial::muiMaterialPage()} for the authentication page, e.g.
 #'   \code{list(useMaterialIconsFilled = TRUE)} to load the Material Icons font
@@ -59,7 +62,8 @@ secure_app_external <- function(ui,
                                 theme = NULL,
                                 language = "en",
                                 timeout = TRUE,
-                                page_args = NULL) {
+                                page_args = NULL,
+                                logout_button = TRUE) {
   page_args <- check_page_args(page_args)
   if (!language %in% c("en", "fr", "pt-BR", "es", "de", "pl", "ja", "el", "id", "zh-CN", "no")) {
     warning("Only supported language for the now are: en, fr, pt-BR, es, de, pl, ja, el, id, zh-CN, no", call. = FALSE)
@@ -93,7 +97,7 @@ secure_app_external <- function(ui,
     }
 
     if (.tok$is_valid(token)) {
-      menu <- fab_button(
+      menu <- if (isTRUE(logout_button)) fab_button(
         list(
           inputId = ".shinymanager_logout",
           label = lan$get("Logout"),
@@ -241,7 +245,8 @@ secure_server_external <- function(check_credentials = check_credentials_externa
   watcher <- watch_session(session, token_start, timeout,
                            remove_on_end = !isTRUE(keep_token))
 
-  observeEvent(session$input$.shinymanager_logout, {
+  # Logout (floating button, or logout(session) from the app).
+  session$userData$authlas_logout <- function() {
     token <- getToken(session = session)
     if (is.null(token)) {
       token <- token_start
@@ -258,7 +263,9 @@ secure_server_external <- function(check_credentials = check_credentials_externa
     } else {
       session$reload()
     }
-  }, ignoreInit = TRUE)
+  }
+  observeEvent(session$input$.shinymanager_logout, session$userData$authlas_logout(),
+               ignoreInit = TRUE)
 
   user_info_rv
 }

@@ -417,6 +417,9 @@ send_2fa <- function(db, user_id, code, pushover_app_token,
 #'   must carry the ids listed in \link{local-screens}; a warning names any
 #'   required id that is missing.
 #'
+#' @param logout_button Whether to show the floating logout button in the
+#'   authenticated app. Set it to \code{FALSE} to provide your own control and
+#'   call \code{\link{logout}(session)} from the server.
 #' @param page_args Named list of options passed to
 #'   \code{muiMaterial::muiMaterialPage()} for the authentication page, e.g.
 #'   \code{list(useMaterialIconsFilled = TRUE)} to load the Material Icons font
@@ -435,7 +438,8 @@ secure_app_local <- function(ui,
                              head_auth = NULL,
                              login_ui = NULL,
                              twofa_ui = NULL,
-                             page_args = NULL) {
+                             page_args = NULL,
+                             logout_button = TRUE) {
   page_args <- check_page_args(page_args)
   lan <- use_language(language)
   ui <- force(ui)
@@ -454,7 +458,7 @@ secure_app_local <- function(ui,
     token <- gsub('\"', "", query$token)
 
     if (.tok$is_valid(token)) {
-      menu <- fab_button(list(
+      menu <- if (isTRUE(logout_button)) fab_button(list(
         inputId = ".shinymanager_logout",
         label = lan$get("Logout"),
         icon = icon("right-from-bracket")
@@ -796,12 +800,14 @@ secure_server_local <- function(check_credentials,
   .tok$set_timeout(timeout)
   watcher <- watch_session(session, token_start, timeout)
 
-  # Logout.
-  observeEvent(input$.shinymanager_logout, {
+  # Logout (floating button, or logout(session) from the app).
+  session$userData$authlas_logout <- function() {
     token <- getToken(session = session) %||% token_start
     logout_logs(token)
     watcher$close(token = token)
-  }, ignoreInit = TRUE)
+  }
+  observeEvent(input$.shinymanager_logout, session$userData$authlas_logout(),
+               ignoreInit = TRUE)
 
   user_info_rv
 }
