@@ -187,3 +187,26 @@ test_that("list_users() lists public data, ordered by name, never secrets", {
   expect_identical(nrow(list_users(db, role = "nobody")), 0L)
   expect_error(list_users(db, role = c("a", "b")), "single string")
 })
+
+test_that("set_name() changes or removes the display name", {
+  skip_if_not_installed("duckdb"); skip_if_not_installed("sodium")
+  db <- tempfile(fileext = ".duckdb"); on.exit(unlink(db), add = TRUE)
+  create_user_db(db)
+  uid <- add_user(db, "ana@example.org", "S3cr3t!", name = "Ana", twofa_enabled = FALSE)
+  expect_invisible(res <- set_name(db, "ANA@example.org", "  Ana López  "))
+  expect_identical(res, uid)
+  expect_identical(get_user(db, uid)$name, "Ana López")
+  expect_identical(check_credentials_local(db)("ana@example.org", "S3cr3t!")$user_info$name,
+                   "Ana López")
+  for (empty in list(NULL, NA, "", "   ")) {
+    set_name(db, uid, "x")
+    set_name(db, uid, empty)
+    expect_null(get_user(db, uid)$name)
+  }
+  # without a name the login uses the email, as before
+  expect_identical(check_credentials_local(db)("ana@example.org", "S3cr3t!")$user_info$name,
+                   "ana@example.org")
+  expect_error(set_name(db, "nobody@example.org", "X"), "User not found")
+  expect_error(set_name(db, uid, c("a", "b")), "single string")
+  expect_error(set_name(db, uid, 3), "single string")
+})

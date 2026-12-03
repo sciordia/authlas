@@ -6,6 +6,7 @@
 \alias{list_users}
 \alias{set_password}
 \alias{set_role}
+\alias{set_name}
 \alias{set_twofa}
 \alias{count_devices}
 \alias{forget_devices}
@@ -19,6 +20,8 @@ list_users(dbdir, role = NULL)
 set_password(dbdir, user, password, revoke = TRUE, except = NULL)
 
 set_role(dbdir, user, role)
+
+set_name(dbdir, user, name)
 
 set_twofa(dbdir, user, pushover_user_key)
 
@@ -41,6 +44,9 @@ delete_user(dbdir, user)
 \item{revoke}{Whether \code{set_password()} closes the user's open sessions.}
 
 \item{except}{Session tokens to keep open when revoking.}
+
+\item{name}{The new display name, or \code{NULL}/\code{NA}/\code{""} to
+remove it.}
 
 \item{pushover_user_key}{The user's Pushover user key, or \code{NULL} to
 disable 2FA.}
@@ -79,6 +85,9 @@ Server-only; never used in webR.
     the tokens in \code{except} (e.g. \code{current_token()}).
   \item \code{set_role()} changes the role. Open sessions keep the role they
     logged in with; call \code{revoke_sessions()} to force a new login.
+  \item \code{set_name()} changes the display name (trimmed); \code{NULL},
+    \code{NA} or \code{""} remove it, so the login uses the email as the
+    name. Open sessions keep the \code{user_info} they logged in with.
   \item \code{set_twofa()} enables two-factor authentication with the given
     Pushover user key (stored encrypted), or disables it and deletes the key
     (and any pending code) when \code{pushover_user_key = NULL}.
@@ -98,6 +107,7 @@ get_user(db, "user@example.org")
 list_users(db, role = "admin")
 set_password(db, "user@example.org", "N3w-secret", except = current_token())
 set_role(db, "user@example.org", "admin")
+set_name(db, "user@example.org", "Ana L\u00f3pez")
 set_twofa(db, "user@example.org", pushover_user_key = "<key>")
 forget_devices(db, "user@example.org")
 delete_user(db, "user@example.org")

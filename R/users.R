@@ -39,6 +39,9 @@ db_require_user <- function(con, user) {
 #'     the tokens in \code{except} (e.g. \code{current_token()}).
 #'   \item \code{set_role()} changes the role. Open sessions keep the role they
 #'     logged in with; call \code{revoke_sessions()} to force a new login.
+#'   \item \code{set_name()} changes the display name (trimmed); \code{NULL},
+#'     \code{NA} or \code{""} remove it, so the login uses the email as the
+#'     name. Open sessions keep the \code{user_info} they logged in with.
 #'   \item \code{set_twofa()} enables two-factor authentication with the given
 #'     Pushover user key (stored encrypted), or disables it and deletes the key
 #'     (and any pending code) when \code{pushover_user_key = NULL}.
@@ -58,6 +61,8 @@ db_require_user <- function(con, user) {
 #' @param except Session tokens to keep open when revoking.
 #' @param role For \code{set_role()}, the new role. For \code{list_users()},
 #'   \code{NULL} (all users) or a role to filter by (case-insensitive).
+#' @param name The new display name, or \code{NULL}/\code{NA}/\code{""} to
+#'   remove it.
 #' @param pushover_user_key The user's Pushover user key, or \code{NULL} to
 #'   disable 2FA.
 #'
@@ -82,6 +87,7 @@ db_require_user <- function(con, user) {
 #' list_users(db, role = "admin")
 #' set_password(db, "user@example.org", "N3w-secret", except = current_token())
 #' set_role(db, "user@example.org", "admin")
+#' set_name(db, "user@example.org", "Ana L\u00f3pez")
 #' set_twofa(db, "user@example.org", pushover_user_key = "<key>")
 #' forget_devices(db, "user@example.org")
 #' delete_user(db, "user@example.org")
@@ -171,6 +177,22 @@ set_role <- function(dbdir, user, role) {
     row <- db_require_user(con, user)
     DBI::dbExecute(con, "UPDATE users SET role = ? WHERE user_id = ?",
                    params = list(role, row$user_id))
+    invisible(row$user_id)
+  })
+}
+
+#' @rdname manage-users
+#' @export
+set_name <- function(dbdir, user, name) {
+  if (!is.null(name) && (length(name) != 1 || !(is.character(name) || is.na(name)))) {
+    stop("`name` must be a single string, or NULL/NA/\"\" to remove it.", call. = FALSE)
+  }
+  value <- if (is.null(name) || is.na(name)) NA_character_ else trimws(name)
+  if (!is.na(value) && !nzchar(value)) value <- NA_character_
+  with_con(dbdir, function(con) {
+    row <- db_require_user(con, user)
+    DBI::dbExecute(con, "UPDATE users SET name = ? WHERE user_id = ?",
+                   params = list(value, row$user_id))
     invisible(row$user_id)
   })
 }
