@@ -98,8 +98,8 @@ decided **per user** and stored in the database:
   when unset (`NULL`), the server's `device_ttl_hours` (default 24) applies.
 
 Set them at creation with `add_user(...)` or change them later for an existing
-user with `set_user_settings(db, email, twofa_enabled = ..., device_ttl_hours = ...)`
-(pass `device_ttl_hours = NA` to clear the override). Databases created by older
+user with `set_user_settings(db, user, twofa_enabled = ..., device_ttl_hours = ...)`
+(`user` = user_id or email; pass `device_ttl_hours = NA` to clear the override). Databases created by older
 versions gain these columns automatically the first time they are opened.
 
 ```r

@@ -119,3 +119,34 @@ test_that("delete_user() removes the user, their data and their sessions", {
   expect_identical(get_user(dbf, "bob@example.org")$email, "bob@example.org")   # others untouched
   expect_false(delete_user(dbf, "ana@example.org"))
 })
+
+test_that("set_user_settings() takes a user_id or an email and returns the user_id", {
+  skip_if_not_installed("duckdb"); skip_if_not_installed("sodium")
+  db <- tempfile(fileext = ".duckdb"); on.exit(unlink(db), add = TRUE)
+  create_user_db(db)
+  uid <- add_user(db, "Ana@Example.org", "pw")
+  expect_identical(set_user_settings(db, uid, twofa_enabled = FALSE), uid)
+  expect_false(get_user(db, uid)$twofa_enabled)
+  expect_invisible(set_user_settings(db, "ANA@example.org", device_ttl_hours = 12))
+  expect_equal(get_user(db, uid)$device_ttl_hours, 12)
+  set_user_settings(db, uid, device_ttl_hours = NA)
+  expect_true(is.na(get_user(db, uid)$device_ttl_hours))
+  expect_error(set_user_settings(db, "nobody@example.org", twofa_enabled = TRUE), "User not found")
+  expect_error(set_user_settings(db, uid, email = "x"), "`user` only")
+})
+
+test_that("set_user_settings(email = ) still works, with one deprecation warning", {
+  skip_if_not_installed("duckdb"); skip_if_not_installed("sodium")
+  db <- tempfile(fileext = ".duckdb"); on.exit(unlink(db), add = TRUE)
+  create_user_db(db)
+  uid <- add_user(db, "bea@example.org", "pw")
+  old <- .authlas_state$deprecations
+  on.exit(.authlas_state$deprecations <- old, add = TRUE)
+  .authlas_state$deprecations <- NULL
+  expect_warning(res <- set_user_settings(db, email = "bea@example.org", twofa_enabled = FALSE),
+                 "deprecated")
+  expect_identical(res, uid)
+  expect_false(get_user(db, uid)$twofa_enabled)
+  expect_no_warning(set_user_settings(db, email = "bea@example.org", twofa_enabled = TRUE))
+  expect_true(get_user(db, uid)$twofa_enabled)
+})

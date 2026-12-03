@@ -242,34 +242,45 @@ add_user <- function(dbdir, email, password,
 #'   existing user, in place. Server-only; never used in webR.
 #'
 #' @param dbdir Path to the duckdb file, or an open DBIConnection.
-#' @param email Email of the user to update (case-insensitive).
+#' @param user The user's \code{user_id} or email (case-insensitive), as in the
+#'   rest of the user-management API (\code{\link{manage-users}}).
 #' @param twofa_enabled \code{NULL} leaves the flag unchanged; \code{TRUE}/
 #'   \code{FALSE} sets whether the user must complete the 2FA step.
 #' @param device_ttl_hours \code{NULL} leaves the value unchanged; a number sets
 #'   the per-user device-token lifetime (hours); \code{NA} clears the override so
 #'   the server's \code{device_ttl_hours} applies again.
+#' @param email Deprecated alias of \code{user}, kept so calls written for
+#'   authlas < 0.7 (\code{set_user_settings(db, email = ...)}) keep working.
 #'
-#' @return Invisibly, \code{email}.
+#' @return Invisibly, the \code{user_id}. Stops with an error if the user does
+#'   not exist.
 #'
 #' @export
-set_user_settings <- function(dbdir, email,
+set_user_settings <- function(dbdir, user,
                               twofa_enabled = NULL,
-                              device_ttl_hours = NULL) {
+                              device_ttl_hours = NULL,
+                              email = NULL) {
+  if (missing(user)) {
+    if (is.null(email)) stop("`user` is required.", call. = FALSE)
+    deprecate_once("set_user_settings_email",
+                   "set_user_settings(email = ) is deprecated; use `user` (user_id or email).")
+    user <- email
+  } else if (!is.null(email)) {
+    stop("Pass the user in `user` only (`email` is a deprecated alias).", call. = FALSE)
+  }
   with_con(dbdir, function(con) {
+    row <- db_require_user(con, user)
     if (!is.null(twofa_enabled)) {
-      DBI::dbExecute(
-        con, "UPDATE users SET twofa_enabled = ? WHERE lower(email) = lower(?)",
-        params = list(isTRUE(twofa_enabled), email)
-      )
+      DBI::dbExecute(con, "UPDATE users SET twofa_enabled = ? WHERE user_id = ?",
+                     params = list(isTRUE(twofa_enabled), row$user_id))
     }
     if (!is.null(device_ttl_hours)) {
-      DBI::dbExecute(
-        con, "UPDATE users SET device_ttl_hours = ? WHERE lower(email) = lower(?)",
-        params = list(if (is.na(device_ttl_hours)) NA_real_ else as.numeric(device_ttl_hours), email)
-      )
+      DBI::dbExecute(con, "UPDATE users SET device_ttl_hours = ? WHERE user_id = ?",
+                     params = list(if (is.na(device_ttl_hours)) NA_real_ else as.numeric(device_ttl_hours),
+                                   row$user_id))
     }
+    invisible(row$user_id)
   })
-  invisible(email)
 }
 
 # --- internal query helpers (operate on an open connection) ----------------
