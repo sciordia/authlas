@@ -1,0 +1,192 @@
+# Public user-management API for the local (server) variant, so applications
+# never need SQL against authlas' tables.
+
+# The users row matching `user` (a user_id or an email, case-insensitive), or
+# NULL. A user_id match wins over an email match.
+db_find_user <- function(con, user) {
+  if (is.null(user) || !length(user) || is.na(user[1]) || !nzchar(trimws(user[1]))) return(NULL)
+  user <- as.character(user[1])
+  res <- DBI::dbGetQuery(con, "SELECT * FROM users WHERE user_id = ?", params = list(user))
+  if (nrow(res) == 0) {
+    res <- DBI::dbGetQuery(con, "SELECT * FROM users WHERE lower(email) = ?",
+                           params = list(normalize_email(user)))
+  }
+  if (nrow(res) == 0) NULL else res[1, , drop = FALSE]
+}
+
+db_require_user <- function(con, user) {
+  row <- db_find_user(con, user)
+  if (is.null(row)) stop(sprintf("User not found: %s", as.character(user)[1]), call. = FALSE)
+  row
+}
+
+#' Manage users of the local credentials database
+#'
+#' Read and change users without touching authlas' tables directly.
+#' \code{user} is either the \code{user_id} or the email (case-insensitive).
+#' Server-only; never used in webR.
+#'
+#' \itemize{
+#'   \item \code{get_user()} returns the user's public data (never the password
+#'     hash nor the Pushover key), or \code{NULL} if there is no such user.
+#'   \item \code{set_password()} replaces the password (hashed with Argon2id),
+#'     clears any login lockout of that email and, with \code{revoke = TRUE},
+#'     closes the user's open sessions (\code{\link{revoke_sessions}}), except
+#'     the tokens in \code{except} (e.g. \code{current_token()}).
+#'   \item \code{set_role()} changes the role. Open sessions keep the role they
+#'     logged in with; call \code{revoke_sessions()} to force a new login.
+#'   \item \code{set_twofa()} enables two-factor authentication with the given
+#'     Pushover user key (stored encrypted), or disables it and deletes the key
+#'     (and any pending code) when \code{pushover_user_key = NULL}.
+#'   \item \code{count_devices()} counts the user's remembered devices that are
+#'     still valid; \code{forget_devices()} deletes all of them, so the next
+#'     login asks for the 2FA code again.
+#'   \item \code{delete_user()} deletes the user with their devices, pending
+#'     codes and counters, and revokes their sessions.
+#' }
+#' \code{\link{set_user_settings}()} changes \code{twofa_enabled} and
+#' \code{device_ttl_hours}.
+#'
+#' @param dbdir Path to the duckdb file, or an open DBIConnection.
+#' @param user The user's \code{user_id} or email.
+#' @param password The new plain-text password.
+#' @param revoke Whether \code{set_password()} closes the user's open sessions.
+#' @param except Session tokens to keep open when revoking.
+#' @param role The new role.
+#' @param pushover_user_key The user's Pushover user key, or \code{NULL} to
+#'   disable 2FA.
+#'
+#' @return \code{get_user()}: a list with \code{user_id}, \code{email},
+#'   \code{name}, \code{role}, \code{profile} (list), \code{twofa_enabled},
+#'   \code{device_ttl_hours}, \code{has_pushover_key} and \code{created_at}, or
+#'   \code{NULL}. \code{count_devices()}: an integer. \code{forget_devices()}:
+#'   invisibly, the number of devices deleted. \code{delete_user()}:
+#'   invisibly, \code{TRUE} if the user existed. The setters: invisibly, the
+#'   \code{user_id}; they stop with an error if the user does not exist.
+#'
+#' @examples
+#' \dontrun{
+#' db <- "users.duckdb"
+#' get_user(db, "user@example.org")
+#' set_password(db, "user@example.org", "N3w-secret", except = current_token())
+#' set_role(db, "user@example.org", "admin")
+#' set_twofa(db, "user@example.org", pushover_user_key = "<key>")
+#' forget_devices(db, "user@example.org")
+#' delete_user(db, "user@example.org")
+#' }
+#'
+#' @name manage-users
+NULL
+
+#' @rdname manage-users
+#' @export
+get_user <- function(dbdir, user) {
+  with_con(dbdir, function(con) {
+    row <- db_find_user(con, user)
+    if (is.null(row)) return(NULL)
+    profile <- if (is.na(row$profile)) list() else {
+      tryCatch(as.list(jsonlite::fromJSON(row$profile)), error = function(e) list())
+    }
+    list(
+      user_id = row$user_id,
+      email = row$email,
+      name = if (is.na(row$name)) NULL else row$name,
+      role = row$role,
+      profile = profile,
+      twofa_enabled = if (is.na(row$twofa_enabled)) TRUE else isTRUE(row$twofa_enabled),
+      device_ttl_hours = as.numeric(row$device_ttl_hours),
+      has_pushover_key = !is.na(row$pushover_user_key_enc),
+      created_at = row$created_at
+    )
+  })
+}
+
+#' @rdname manage-users
+#' @export
+set_password <- function(dbdir, user, password, revoke = TRUE, except = NULL) {
+  if (!is.character(password) || length(password) != 1 || is.na(password) || !nzchar(password)) {
+    stop("`password` must be a non-empty string.", call. = FALSE)
+  }
+  row <- with_con(dbdir, function(con) {
+    row <- db_require_user(con, user)
+    DBI::dbExecute(con, "UPDATE users SET password_hash = ? WHERE user_id = ?",
+                   params = list(hash_password(password), row$user_id))
+    db_login_success(con, normalize_email(row$email))   # lift any lockout
+    row
+  })
+  if (isTRUE(revoke)) revoke_sessions(row$user_id, except = except)
+  invisible(row$user_id)
+}
+
+#' @rdname manage-users
+#' @export
+set_role <- function(dbdir, user, role) {
+  if (!is.character(role) || length(role) != 1 || is.na(role)) {
+    stop("`role` must be a single string.", call. = FALSE)
+  }
+  with_con(dbdir, function(con) {
+    row <- db_require_user(con, user)
+    DBI::dbExecute(con, "UPDATE users SET role = ? WHERE user_id = ?",
+                   params = list(role, row$user_id))
+    invisible(row$user_id)
+  })
+}
+
+#' @rdname manage-users
+#' @export
+set_twofa <- function(dbdir, user, pushover_user_key) {
+  enc <- if (is.null(pushover_user_key)) NA_character_ else {
+    if (!is.character(pushover_user_key) || length(pushover_user_key) != 1 ||
+        is.na(pushover_user_key) || !nzchar(pushover_user_key)) {
+      stop("`pushover_user_key` must be a non-empty string, or NULL to disable 2FA.", call. = FALSE)
+    }
+    encrypt_secret(pushover_user_key)
+  }
+  with_con(dbdir, function(con) {
+    row <- db_require_user(con, user)
+    DBI::dbExecute(con, "UPDATE users SET pushover_user_key_enc = ?, twofa_enabled = ? WHERE user_id = ?",
+                   params = list(enc, !is.na(enc), row$user_id))
+    if (is.na(enc)) {
+      DBI::dbExecute(con, "DELETE FROM twofa_codes WHERE user_id = ?", params = list(row$user_id))
+    }
+    invisible(row$user_id)
+  })
+}
+
+#' @rdname manage-users
+#' @export
+count_devices <- function(dbdir, user) {
+  with_con(dbdir, function(con) {
+    row <- db_require_user(con, user)
+    n <- DBI::dbGetQuery(con, "SELECT count(*) AS n FROM device_tokens WHERE user_id = ? AND expires_at >= ?",
+                         params = list(row$user_id, now_epoch()))$n
+    as.integer(n)
+  })
+}
+
+#' @rdname manage-users
+#' @export
+forget_devices <- function(dbdir, user) {
+  with_con(dbdir, function(con) {
+    row <- db_require_user(con, user)
+    n <- DBI::dbExecute(con, "DELETE FROM device_tokens WHERE user_id = ?", params = list(row$user_id))
+    invisible(as.integer(n))
+  })
+}
+
+#' @rdname manage-users
+#' @export
+delete_user <- function(dbdir, user) {
+  row <- with_con(dbdir, function(con) {
+    row <- db_find_user(con, user)
+    if (is.null(row)) return(NULL)
+    for (tb in c("device_tokens", "twofa_codes", "twofa_sends", "users")) {
+      DBI::dbExecute(con, sprintf("DELETE FROM %s WHERE user_id = ?", tb), params = list(row$user_id))
+    }
+    db_login_success(con, normalize_email(row$email))
+    row
+  })
+  if (is.null(row)) return(invisible(FALSE))
+  revoke_sessions(row$user_id)
+  invisible(TRUE)
+}
