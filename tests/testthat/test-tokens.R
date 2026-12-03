@@ -83,3 +83,24 @@ test_that("the fallback generator (no openssl) does not depend on or disturb the
   set.seed(42); invisible(random_token()); x2 <- runif(1)
   expect_identical(x1, x2)
 })
+
+tok_private <- function() .tok$.__enclos_env__$private
+
+test_that("remove() forgets a token everywhere and is_valid() records only valid tokens", {
+  token <- .tok$generate()
+  .tok$add(token, list(user = "a@x.org"))
+  n_count <- length(tok_private()$tokens_count)
+  expect_true(.tok$is_valid(token))
+  expect_false(.tok$is_valid(token))                     # single use
+  expect_length(tok_private()$tokens_count, n_count + 1)  # recorded once
+  for (i in 1:5) .tok$is_valid(paste0("bogus", i))
+  .tok$is_valid(character(0)); .tok$is_valid(NA_character_)
+  expect_length(tok_private()$tokens_count, n_count + 1)  # garbage not recorded
+
+  .tok$remove(token)
+  expect_false(token %in% tok_private()$tokens)
+  expect_false(token %in% tok_private()$tokens_count)
+  expect_null(tok_private()$tokens_user[[token]])
+  expect_null(.tok$get(token))
+  expect_silent(.tok$remove(c(NA, "never-added")))
+})

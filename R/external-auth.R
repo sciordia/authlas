@@ -236,7 +236,10 @@ secure_server_external <- function(check_credentials = check_credentials_externa
 
   # Inactivity timeout and revocation (shared with the local variant).
   .tok$set_timeout(timeout)
-  watcher <- watch_session(session, token_start, timeout)
+  # With keep_token the URL token is reused on reload, so it must survive the
+  # end of this session.
+  watcher <- watch_session(session, token_start, timeout,
+                           remove_on_end = !isTRUE(keep_token))
 
   observeEvent(session$input$.shinymanager_logout, {
     token <- getToken(session = session)

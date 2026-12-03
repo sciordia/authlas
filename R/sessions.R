@@ -66,10 +66,12 @@ current_token <- function(session = shiny::getDefaultReactiveDomain()) {
 }
 
 # Watch an authenticated session: inactivity timeout (if `timeout` > 0) and
-# revocation (always). `token_start` is the token the session was opened with.
+# revocation (always). `token_start` is the token the session was opened with;
+# with `remove_on_end` it is forgotten when the session ends (tab closed without
+# logging out): it is single-use, so it could not be reused anyway.
 # Returns an environment whose `closing` flag the caller sets when it ends the
 # session itself (logout), so the watcher does not reload on top of it.
-watch_session <- function(session, token_start, timeout) {
+watch_session <- function(session, token_start, timeout, remove_on_end = TRUE) {
   state <- new.env(parent = emptyenv())
   state$closing <- FALSE
   input <- session$input
@@ -78,6 +80,11 @@ watch_session <- function(session, token_start, timeout) {
   }
 
   current <- function() getToken(session = session) %||% token_start
+
+  if (isTRUE(remove_on_end) && !is.null(session$userData$authlas_token)) {
+    token_end <- session$userData$authlas_token
+    session$onSessionEnded(function() .tok$remove(token_end))
+  }
 
   close_session <- function(remove = TRUE, token = current()) {
     state$closing <- TRUE

@@ -90,3 +90,25 @@ test_that("the revocation signal outlives the session that created it", {
     expect_silent(notify_revocation())
   })
 })
+
+test_that("the session token is freed when the session ends", {
+  token <- .tok$generate()
+  .tok$add(token, list(user = "a@x.org", user_id = "uid-end"))
+  closed <- mock_url_token(token)
+  testServer(open_session_server("local"), {
+    expect_identical(current_token(session), token)
+  })
+  expect_false(.tok$is_valid_server(token))
+  expect_null(.tok$get(token))
+})
+
+test_that("external keep_token sessions keep their token when they end", {
+  token <- .tok$generate()
+  .tok$add(token, list(user = "a@x.org"))
+  closed <- mock_url_token(token)
+  testServer(function(input, output, session) secure_server_external(timeout = 0, keep_token = TRUE), {
+    session$flushReact()
+  })
+  expect_true(.tok$is_valid_server(token))
+  .tok$remove(token)
+})

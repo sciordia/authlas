@@ -67,11 +67,16 @@ random_token <- function(n_bytes = 32L) {
     get_user = function(token) {
       private$tokens_user[[token]]$user
     },
+    # Single use: TRUE the first time a valid token is presented (initial page
+    # load), FALSE afterwards. Only valid tokens are recorded, once each, so
+    # bogus or repeated tokens cannot grow the record.
     is_valid = function(token) {
-      valid <- token %in% private$tokens
-      count <- sum(private$tokens_count %in% token, na.rm = TRUE)
-      private$tokens_count <- c(private$tokens_count, token)
-      isTRUE(valid) & isTRUE(count < 1)
+      if (length(token) != 1 || is.na(token) || !isTRUE(token %in% private$tokens)) {
+        return(FALSE)
+      }
+      used <- token %in% private$tokens_count
+      if (!used) private$tokens_count <- c(private$tokens_count, token)
+      !used
     },
     is_valid_server = function(token) {
       isTRUE(token %in% private$tokens)
@@ -81,9 +86,14 @@ random_token <- function(n_bytes = 32L) {
       if("shinymanager_datetime" %in% names(info)) info$shinymanager_datetime <- NULL
       info
     },
+    # Forget the token(s) completely: valid list, use record and stored data.
     remove = function(token) {
-      if (private$length() == 0) return(NULL)
+      token <- as.character(token)
+      token <- token[!is.na(token)]
+      if (!length(token)) return(invisible())
       private$tokens <- setdiff(private$tokens, token)
+      private$tokens_count <- setdiff(private$tokens_count, token)
+      private$tokens_user[intersect(token, names(private$tokens_user))] <- NULL
       invisible()
     },
     # Remove every token whose stored user info has user_id (or user) equal to
