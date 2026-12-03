@@ -12,8 +12,14 @@
 #'   with \code{muiMaterial::muiMaterialPage()} (Material UI), which suppresses
 #'   Bootstrap; this argument no longer applies.
 #' @param language Language used for shinymanager metadata.
-#' @param timeout Timeout session in minutes before logout if sleeping. Use 0 to
-#'   disable.
+#' @param timeout For \code{secure_app_external}, logical; whether to include the
+#'   inactivity-timeout script. For \code{secure_server_external}, inactivity
+#'   timeout in minutes before logout (0 disables).
+#'   Only real user activity on the page (mouse, keyboard, wheel, scrolling,
+#'   touches) renews the session; automatic refreshes (\code{invalidateLater},
+#'   \code{reactivePoll}, outputs recalculating) do not, so an idle session
+#'   expires even if the app keeps updating itself. Activity is reported at most
+#'   once every 15 s; the server checks for expiry every 30 s.
 #' @param logout_url URL to navigate to after shinymanager removes its local
 #'   token. For Auth0 this is usually the \code{/v2/logout} URL.
 #' @param logout_callback Name of a JavaScript function on \code{window} to call

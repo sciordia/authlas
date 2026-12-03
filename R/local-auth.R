@@ -382,8 +382,13 @@ send_2fa <- function(db, user_id, code, pushover_app_token,
 #'   Bootstrap; this argument no longer applies.
 #' @param language Language used for shinymanager metadata.
 #' @param timeout For \code{secure_app_local}, logical; whether to include the
-#'   inactivity-timeout script. For \code{secure_server_local}, timeout in
-#'   minutes (0 disables).
+#'   inactivity-timeout script. For \code{secure_server_local}, inactivity
+#'   timeout in minutes (0 disables).
+#'   Only real user activity on the page (mouse, keyboard, wheel, scrolling,
+#'   touches) renews the session; automatic refreshes (\code{invalidateLater},
+#'   \code{reactivePoll}, outputs recalculating) do not, so an idle session
+#'   expires even if the app keeps updating itself. Activity is reported at most
+#'   once every 15 s; the server checks for expiry every 30 s.
 #' @param head_auth Tags to add to the authentication page head.
 #' @param twofa_window Seconds shown by the cosmetic 2FA countdown (match the
 #'   server's \code{twofa_window}).

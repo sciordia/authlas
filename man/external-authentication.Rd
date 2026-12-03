@@ -48,8 +48,14 @@ Bootstrap; this argument no longer applies.}
 
 \item{language}{Language used for shinymanager metadata.}
 
-\item{timeout}{Timeout session in minutes before logout if sleeping. Use 0 to
-disable.}
+\item{timeout}{For \code{secure_app_external}, logical; whether to include the
+inactivity-timeout script. For \code{secure_server_external}, inactivity
+timeout in minutes before logout (0 disables).
+Only real user activity on the page (mouse, keyboard, wheel, scrolling,
+touches) renews the session; automatic refreshes (\code{invalidateLater},
+\code{reactivePoll}, outputs recalculating) do not, so an idle session
+expires even if the app keeps updating itself. Activity is reported at most
+once every 15 s; the server checks for expiry every 30 s.}
 
 \item{page_args}{Named list of options passed to
 \code{muiMaterial::muiMaterialPage()} for the authentication page, e.g.
