@@ -1,3 +1,39 @@
+# authlas 0.7.0
+
+Compatible additions so apps no longer need SQL on authlas' tables nor
+`!important` to restyle the inactivity warning. Databases of 0.6.0 work as they
+are (no schema change).
+
+## Features
+
+* `list_users(db, role = NULL)`: every user's public data as a data frame (the
+  fields of `get_user()` except `profile`), ordered by name or email, optionally
+  only one role (case-insensitive). Never the password hash nor the key.
+* `set_name(db, user, name)`: change the display name (trimmed; `NULL`, `NA` or
+  `""` remove it, so the login uses the email).
+* `get_pushover_key(db, user)`: the user's decrypted Pushover key, or `NULL`, for
+  the app's own notifications or to show it masked. It is a secret: server-side
+  only. A key in the pre-0.6 format is rewritten in the current one on the way
+  (only if it decrypts to plausible text).
+* `check_password(db, user, password, lockout = TRUE)`: verify the current
+  password of a known user (user_id or email), sharing the login's failure
+  counter and lockout; while locked it returns `FALSE` with attribute
+  `"locked_minutes"`. Unknown users take the same time (dummy hash).
+* The inactivity warning dialog is styled with classes (`.authlas-timeout`,
+  `__dialog`, `__text`, `__actions`, `__button`) and CSS variables
+  (`--authlas-timeout-*`) from the new `timeout.css`, all with zero specificity
+  (`:where()`), instead of inline styles. Same look by default; any app rule
+  wins without `!important`. The box now has `aria-labelledby` /
+  `aria-describedby`. Note: generic app rules win too (e.g. with Bootstrap the
+  button text is no longer upper case).
+
+## Changes
+
+* `set_user_settings(db, user, ...)` takes a `user_id` or an email, like the rest
+  of the user API, returns the `user_id` invisibly, and stops if the user does
+  not exist (it used to do nothing). `email =` still works as a deprecated alias
+  (warning once per R session).
+
 # authlas 0.6.0
 
 Security and robustness review. Existing databases keep working without manual

@@ -52,9 +52,9 @@ devtools::check()
 Tests live in `tests/testthat/`: `test-external-auth.R`, `test-language.R`, `test-tokens.R`,
 `test-sessions.R`, `test-timeout-js.R` (shared/webR), plus `test-crypto.R`, `test-local-auth.R`,
 `test-2fa-flow.R`, `test-login-throttle.R`, `test-twofa-limits.R`, `test-manage-users.R`,
-`test-db-migration.R`, `test-device-cookie.R`, `test-local-screens.R` (server variant; they
-`skip_if_not_installed()` the Suggests and need `AUTHLAS_KEY`). testthat uses
-edition 3. The server tests drive the flow with `shiny::testServer()` and mock `send_2fa()` /
+`test-db-migration.R`, `test-device-cookie.R`, `test-local-screens.R`, `test-check-password.R`
+(server variant; they `skip_if_not_installed()` the Suggests and need `AUTHLAS_KEY`). testthat
+uses edition 3. The server tests drive the flow with `shiny::testServer()` and mock `send_2fa()` /
 `generate_2fa_code()` via `local_mocked_bindings()` to avoid hitting Pushover.
 
 ## Architecture
@@ -131,8 +131,12 @@ like the external variant's `user_info`; the per-user policy fields (`twofa_enab
   `db_connect()`, which on duckdb >= 2.0 passes `shared_home = FALSE, allow_extensions = FALSE`
   (feature-detected via `formals()`, so duckdb 1.x keeps working).
 - `R/users.R` — user-management API so apps never run SQL on authlas tables: `get_user()`,
-  `set_password()`, `set_role()`, `set_twofa()`, `count_devices()`, `forget_devices()`,
-  `delete_user()` (`user` = user_id or email; `db_find_user()`).
+  `list_users()`, `set_password()`, `set_role()`, `set_name()`, `set_twofa()`,
+  `get_pushover_key()` (returns a secret; upgrades legacy keys only if `plausible_secret()`),
+  `count_devices()`, `forget_devices()`, `delete_user()`, and `check_password()` (shares the
+  login's `login_attempts` lockout; `attr(, "locked_minutes")` while locked). `user` = user_id or
+  email everywhere (`db_find_user()` / `db_require_user()`), including `set_user_settings()` (in
+  `R/db.R`; `email =` is a deprecated alias warned once via `deprecate_once()`).
 - `R/crypto.R` — `hash_password()`/`verify_password()` (Argon2id via `sodium`),
   `encrypt_secret()`/`decrypt_secret()` (authenticated libsodium secretbox, `"v2:nonce:ct"`; the
   key is derived from `AUTHLAS_KEY` by `sm_master_key("secretbox")`; legacy `"iv:ct"` AES-CBC
@@ -180,7 +184,9 @@ unused since the classic login UI was removed.
 - `R/onLoad.R` — `.onLoad()` registers `inst/assets/` as the Shiny resource path `"authlas"`,
   so any file added there is served under `authlas/...` automatically.
 - `inst/assets/` — `styles-auth.css`, `timeout.js` (reports only real DOM activity, at most every
-  15 s, on `.shinymanager_timeout`; draws the plain-DOM pre-timeout warning dialog), the `fab-button/` SCSS+CSS, the readable Bootstrap theme,
+  15 s, on `.shinymanager_timeout`; draws the plain-DOM pre-timeout warning dialog with classes
+  `.authlas-timeout*`, no inline styles), `timeout.css` (its look: `--authlas-timeout-*` variables,
+  every selector inside `:where()` so app rules win), the `fab-button/` SCSS+CSS, the readable Bootstrap theme,
   Raleway fonts, plus the server-variant assets `styles-local.css`, `twofa.js` (six-cell widget →
   `input$sm_2fa_code`), `login-submit.js` and `device-cookie.js`. Scripts/styles are injected with
   `sm_auth_dependency()` / `sm_timeout_dependency()` (`src = file`, so Shiny serves them under a

@@ -48,11 +48,28 @@
     document.addEventListener(ev, activity, { capture: true, passive: true });
   });
 
-  // ---- Warning dialog (plain DOM, so it works whatever the app's UI is) ----
+  // ---- Warning dialog --------------------------------------------------------
+  // Plain DOM, so it works whatever the app's UI is. No inline styles: the look
+  // comes from timeout.css (classes below, CSS variables --authlas-timeout-*,
+  // all selectors inside :where() so any rule of the app wins). The layer keeps
+  // the id DIALOG_ID, which tells activity() that the dialog is open.
+  //   .authlas-timeout            layer that dims the page
+  //   .authlas-timeout__dialog    box (role="alertdialog")
+  //   .authlas-timeout__text      message, with the countdown
+  //   .authlas-timeout__actions   button row
+  //   .authlas-timeout__button    "Continue" button
+  var TEXT_ID = 'authlas-timeout-text';
+
   function hide() {
     if (countdown) { clearInterval(countdown); countdown = null; }
     var el = document.getElementById(DIALOG_ID);
     if (el) el.parentNode.removeChild(el);
+  }
+
+  function element(tag, cls) {
+    var el = document.createElement(tag);
+    el.className = cls;
+    return el;
   }
 
   function show(msg) {
@@ -60,31 +77,23 @@
     var deadline = Date.now() + (Number(msg.seconds) || 0) * 1000;
     var template = String(msg.text || '');
 
-    var overlay = document.createElement('div');
+    var overlay = element('div', 'authlas-timeout');
     overlay.id = DIALOG_ID;
-    overlay.style.cssText = 'position:fixed;inset:0;z-index:2147483000;display:flex;' +
-      'align-items:center;justify-content:center;background:rgba(0,0,0,.45);' +
-      'font-family:Roboto,Helvetica,Arial,sans-serif;';
 
-    var box = document.createElement('div');
+    var box = element('div', 'authlas-timeout__dialog');
     box.setAttribute('role', 'alertdialog');
     box.setAttribute('aria-modal', 'true');
     box.setAttribute('aria-live', 'assertive');
-    box.style.cssText = 'background:#fff;color:rgba(0,0,0,.87);border-radius:4px;' +
-      'box-shadow:0 11px 15px -7px rgba(0,0,0,.2),0 24px 38px 3px rgba(0,0,0,.14);' +
-      'padding:24px;max-width:420px;margin:16px;font-size:16px;line-height:1.5;';
+    box.setAttribute('aria-labelledby', TEXT_ID);
+    box.setAttribute('aria-describedby', TEXT_ID);
 
-    var text = document.createElement('p');
-    text.style.cssText = 'margin:0 0 20px 0;';
+    var text = element('p', 'authlas-timeout__text');
+    text.id = TEXT_ID;
 
-    var actions = document.createElement('div');
-    actions.style.cssText = 'text-align:right;';
-    var button = document.createElement('button');
+    var actions = element('div', 'authlas-timeout__actions');
+    var button = element('button', 'authlas-timeout__button');
     button.type = 'button';
     button.textContent = String(msg.button || 'Continue');
-    button.style.cssText = 'background:#1976d2;color:#fff;border:0;border-radius:4px;' +
-      'padding:6px 16px;font-size:14px;font-weight:500;letter-spacing:.03em;' +
-      'text-transform:uppercase;cursor:pointer;';
     button.addEventListener('click', function () { notify(); hide(); });
 
     actions.appendChild(button);

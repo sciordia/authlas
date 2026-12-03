@@ -3,9 +3,12 @@
 \name{manage-users}
 \alias{manage-users}
 \alias{get_user}
+\alias{list_users}
 \alias{set_password}
 \alias{set_role}
+\alias{set_name}
 \alias{set_twofa}
+\alias{get_pushover_key}
 \alias{count_devices}
 \alias{forget_devices}
 \alias{delete_user}
@@ -13,11 +16,17 @@
 \usage{
 get_user(dbdir, user)
 
+list_users(dbdir, role = NULL)
+
 set_password(dbdir, user, password, revoke = TRUE, except = NULL)
 
 set_role(dbdir, user, role)
 
+set_name(dbdir, user, name)
+
 set_twofa(dbdir, user, pushover_user_key)
+
+get_pushover_key(dbdir, user)
 
 count_devices(dbdir, user)
 
@@ -30,13 +39,17 @@ delete_user(dbdir, user)
 
 \item{user}{The user's \code{user_id} or email.}
 
+\item{role}{For \code{set_role()}, the new role. For \code{list_users()},
+\code{NULL} (all users) or a role to filter by (case-insensitive).}
+
 \item{password}{The new plain-text password.}
 
 \item{revoke}{Whether \code{set_password()} closes the user's open sessions.}
 
 \item{except}{Session tokens to keep open when revoking.}
 
-\item{role}{The new role.}
+\item{name}{The new display name, or \code{NULL}/\code{NA}/\code{""} to
+remove it.}
 
 \item{pushover_user_key}{The user's Pushover user key, or \code{NULL} to
 disable 2FA.}
@@ -45,7 +58,14 @@ disable 2FA.}
 \code{get_user()}: a list with \code{user_id}, \code{email},
   \code{name}, \code{role}, \code{profile} (list), \code{twofa_enabled},
   \code{device_ttl_hours}, \code{has_pushover_key} and \code{created_at}, or
-  \code{NULL}. \code{count_devices()}: an integer. \code{forget_devices()}:
+  \code{NULL}. \code{list_users()}: a data frame with columns \code{user_id},
+  \code{email}, \code{name} (\code{NA} if unset), \code{role},
+  \code{twofa_enabled} (logical; \code{TRUE} when unset in the database),
+  \code{device_ttl_hours} (numeric; \code{NA} = the server default),
+  \code{has_pushover_key} (logical) and \code{created_at} (epoch seconds);
+  0 rows, with those columns, when there are no users.
+  \code{get_pushover_key()}: a string or \code{NULL}.
+  \code{count_devices()}: an integer. \code{forget_devices()}:
   invisibly, the number of devices deleted. \code{delete_user()}:
   invisibly, \code{TRUE} if the user existed. The setters: invisibly, the
   \code{user_id}; they stop with an error if the user does not exist.
@@ -59,15 +79,30 @@ Server-only; never used in webR.
 \itemize{
   \item \code{get_user()} returns the user's public data (never the password
     hash nor the Pushover key), or \code{NULL} if there is no such user.
+  \item \code{list_users()} returns the same data for every user (without
+    \code{profile}) as a data frame, ordered by name (or email when there is
+    no name), optionally only those with a given \code{role}
+    (case-insensitive).
   \item \code{set_password()} replaces the password (hashed with Argon2id),
     clears any login lockout of that email and, with \code{revoke = TRUE},
     closes the user's open sessions (\code{\link{revoke_sessions}}), except
     the tokens in \code{except} (e.g. \code{current_token()}).
   \item \code{set_role()} changes the role. Open sessions keep the role they
     logged in with; call \code{revoke_sessions()} to force a new login.
+  \item \code{set_name()} changes the display name (trimmed); \code{NULL},
+    \code{NA} or \code{""} remove it, so the login uses the email as the
+    name. Open sessions keep the \code{user_info} they logged in with.
   \item \code{set_twofa()} enables two-factor authentication with the given
     Pushover user key (stored encrypted), or disables it and deletes the key
     (and any pending code) when \code{pushover_user_key = NULL}.
+  \item \code{get_pushover_key()} returns the user's Pushover user key,
+    decrypted, or \code{NULL} if they have none: for the app's own
+    notifications, or to show it masked. \strong{It returns a secret}: use
+    it only on the server, and never send it whole to the browser (show e.g.
+    only its last 4 characters). A key stored by authlas < 0.6 is rewritten
+    in the current format on the way. If the key cannot be decrypted (another
+    \code{AUTHLAS_KEY}, or altered data) it stops with the error of
+    \code{\link{decrypt_secret}()}, which never contains the secret.
   \item \code{count_devices()} counts the user's remembered devices that are
     still valid; \code{forget_devices()} deletes all of them, so the next
     login asks for the 2FA code again.
@@ -81,9 +116,13 @@ Server-only; never used in webR.
 \dontrun{
 db <- "users.duckdb"
 get_user(db, "user@example.org")
+list_users(db, role = "admin")
 set_password(db, "user@example.org", "N3w-secret", except = current_token())
 set_role(db, "user@example.org", "admin")
+set_name(db, "user@example.org", "Ana L\u00f3pez")
 set_twofa(db, "user@example.org", pushover_user_key = "<key>")
+key <- get_pushover_key(db, "user@example.org")   # server-side only
+if (!is.null(key)) paste0("\u2022\u2022\u2022\u2022", substring(key, nchar(key) - 3))
 forget_devices(db, "user@example.org")
 delete_user(db, "user@example.org")
 }

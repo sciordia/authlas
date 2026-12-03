@@ -98,8 +98,8 @@ decided **per user** and stored in the database:
   when unset (`NULL`), the server's `device_ttl_hours` (default 24) applies.
 
 Set them at creation with `add_user(...)` or change them later for an existing
-user with `set_user_settings(db, email, twofa_enabled = ..., device_ttl_hours = ...)`
-(pass `device_ttl_hours = NA` to clear the override). Databases created by older
+user with `set_user_settings(db, user, twofa_enabled = ..., device_ttl_hours = ...)`
+(`user` = user_id or email; pass `device_ttl_hours = NA` to clear the override). Databases created by older
 versions gain these columns automatically the first time they are opened.
 
 ```r
@@ -198,16 +198,32 @@ Use the API instead of SQL on authlas' tables; `user` is a `user_id` or an email
 
 ```r
 get_user(db, "user@example.org")            # public data, never secrets
+list_users(db, role = "admin")              # the same for every user (data frame)
 set_password(db, "user@example.org", "N3w-secret",
              except = current_token())      # also closes the user's other sessions
 set_role(db, "user@example.org", "admin")
+set_name(db, "user@example.org", "Ana")     # NULL/NA/"" removes it
 set_twofa(db, "user@example.org", "<pushover-key>")  # NULL disables 2FA
+get_pushover_key(db, "user@example.org")    # decrypted key: a secret, server-side only
 count_devices(db, "user@example.org"); forget_devices(db, "user@example.org")
 delete_user(db, "user@example.org")         # user, devices, codes and sessions
 ```
 
 `revoke_sessions(user_id, except = NULL)` closes all open sessions of a user at
 once (e.g. "log out my other sessions").
+
+To ask for the current password in an account page (before changing it or
+disabling 2FA), use `check_password()`: it counts failures with the same lockout
+as the login, so a stolen session cannot guess passwords from there.
+
+```r
+ok <- check_password(db, auth$user_id, input$current_password)
+if (!is.null(attr(ok, "locked_minutes"))) {
+  msg <- sprintf(local_messages()$login_locked, attr(ok, "locked_minutes"))
+} else if (isTRUE(ok)) {
+  set_password(db, auth$user_id, input$new_password, except = current_token())
+}
+```
 
 ### Remembered devices
 
@@ -228,6 +244,25 @@ the seconds left with a button that keeps the session open; any activity on the
 page does the same. Its texts are `timeout_warning` / `timeout_continue` in
 `local_messages()` for the local variant, and follow `language` in the external
 one.
+
+The dialog is styled by `timeout.css` through CSS variables, and every authlas
+selector has zero specificity (`:where()`), so any rule of the app wins without
+`!important`:
+
+```css
+:root {
+  --authlas-timeout-bg: #222;            /* box background (#fff) */
+  --authlas-timeout-fg: #eee;            /* text (rgba(0,0,0,.87)) */
+  --authlas-timeout-accent: #90caf9;     /* button (#1976d2) */
+  --authlas-timeout-accent-fg: #000;     /* button text (#fff) */
+}
+/* also: --authlas-timeout-backdrop, -radius, -button-radius, -font, -shadow,
+   -button-transform; or target the classes .authlas-timeout,
+   .authlas-timeout__dialog, __text, __actions, __button */
+```
+
+Generic rules of the app apply too: with Bootstrap loaded, its `button` reset
+makes the button text normal case and 16px.
 
 ## Logout
 
@@ -254,7 +289,8 @@ welcome_panel()
 # Local / server variant
 secure_app_local(); secure_server_local(); check_credentials_local()
 create_user_db(); add_user(); set_user_settings()
-get_user(); set_password(); set_role(); set_twofa(); delete_user()
+get_user(); list_users(); set_password(); set_role(); set_name(); set_twofa()
+get_pushover_key(); check_password(); delete_user()
 count_devices(); forget_devices()
 local_login_ui(); local_twofa_ui(); local_twofa_cells(); local_twofa_timer()
 local_centered(); local_messages()

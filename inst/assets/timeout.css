@@ -1,0 +1,62 @@
+/* Inactivity warning dialog of authlas (drawn by timeout.js).
+ *
+ * Every selector is wrapped in :where(), so it has specificity 0: any rule of
+ * the app wins, without !important and whatever the order of the stylesheets.
+ * The simplest way to restyle it is to set the CSS variables, e.g.
+ *
+ *   :root {
+ *     --authlas-timeout-bg: #222;
+ *     --authlas-timeout-fg: #eee;
+ *     --authlas-timeout-accent: #90caf9;
+ *     --authlas-timeout-accent-fg: #000;
+ *   }
+ *
+ * or to target the classes directly (.authlas-timeout, .authlas-timeout__dialog,
+ * .authlas-timeout__text, .authlas-timeout__actions, .authlas-timeout__button).
+ * The defaults reproduce the look of authlas 0.6.0.
+ */
+
+:where(.authlas-timeout) {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--authlas-timeout-backdrop, rgba(0, 0, 0, .45));
+  font-family: var(--authlas-timeout-font, Roboto, Helvetica, Arial, sans-serif);
+}
+
+:where(.authlas-timeout__dialog) {
+  background: var(--authlas-timeout-bg, #fff);
+  color: var(--authlas-timeout-fg, rgba(0, 0, 0, .87));
+  border-radius: var(--authlas-timeout-radius, 4px);
+  box-shadow: var(--authlas-timeout-shadow,
+                  0 11px 15px -7px rgba(0, 0, 0, .2), 0 24px 38px 3px rgba(0, 0, 0, .14));
+  padding: 24px;
+  max-width: 420px;
+  margin: 16px;
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+:where(.authlas-timeout__text) {
+  margin: 0 0 20px 0;
+}
+
+:where(.authlas-timeout__actions) {
+  text-align: right;
+}
+
+:where(.authlas-timeout__button) {
+  background: var(--authlas-timeout-accent, #1976d2);
+  color: var(--authlas-timeout-accent-fg, #fff);
+  border: 0;
+  border-radius: var(--authlas-timeout-button-radius, 4px);
+  padding: 6px 16px;
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: .03em;
+  text-transform: var(--authlas-timeout-button-transform, uppercase);
+  cursor: pointer;
+}

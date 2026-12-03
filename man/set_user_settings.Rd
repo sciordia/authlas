@@ -4,12 +4,19 @@
 \alias{set_user_settings}
 \title{Update a user's authentication settings}
 \usage{
-set_user_settings(dbdir, email, twofa_enabled = NULL, device_ttl_hours = NULL)
+set_user_settings(
+  dbdir,
+  user,
+  twofa_enabled = NULL,
+  device_ttl_hours = NULL,
+  email = NULL
+)
 }
 \arguments{
 \item{dbdir}{Path to the duckdb file, or an open DBIConnection.}
 
-\item{email}{Email of the user to update (case-insensitive).}
+\item{user}{The user's \code{user_id} or email (case-insensitive), as in the
+rest of the user-management API (\code{\link{manage-users}}).}
 
 \item{twofa_enabled}{\code{NULL} leaves the flag unchanged; \code{TRUE}/
 \code{FALSE} sets whether the user must complete the 2FA step.}
@@ -17,9 +24,13 @@ set_user_settings(dbdir, email, twofa_enabled = NULL, device_ttl_hours = NULL)
 \item{device_ttl_hours}{\code{NULL} leaves the value unchanged; a number sets
 the per-user device-token lifetime (hours); \code{NA} clears the override so
 the server's \code{device_ttl_hours} applies again.}
+
+\item{email}{Deprecated alias of \code{user}, kept so calls written for
+authlas < 0.7 (\code{set_user_settings(db, email = ...)}) keep working.}
 }
 \value{
-Invisibly, \code{email}.
+Invisibly, the \code{user_id}. Stops with an error if the user does
+  not exist.
 }
 \description{
 Change the per-user two-factor and device-remember settings of an

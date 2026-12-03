@@ -14,3 +14,12 @@ save_logs <- function(token) {
 logout_logs <- function(token) {
   invisible(token)
 }
+
+# Deprecation warning shown once per R session for each `id`.
+deprecate_once <- function(id, msg) {
+  shown <- .authlas_state$deprecations %||% character()
+  if (id %in% shown) return(invisible(FALSE))
+  .authlas_state$deprecations <- c(shown, id)
+  warning(msg, call. = FALSE)
+  invisible(TRUE)
+}
