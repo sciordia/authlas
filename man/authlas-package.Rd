@@ -20,11 +20,11 @@ Useful links:
 
 }
 \author{
-\strong{Maintainer}: Sergio Ciordia \email{wardiam@gmail.com}
+\strong{Maintainer}: Sergio Ciordia \email{sciordia@gmail.com}
 
 Authors:
 \itemize{
-  \item Sergio Ciordia \email{wardiam@gmail.com}
+  \item Sergio Ciordia \email{sciordia@gmail.com}
 }
 
 }
