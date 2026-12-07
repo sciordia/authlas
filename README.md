@@ -1,4 +1,4 @@
-# authlas
+# authlas <img src="man/figures/logo.svg" align="right" height="139" alt="authlas logo" />
 
 [![r-universe](https://sciordia.r-universe.dev/badges/authlas)](https://sciordia.r-universe.dev/authlas)
 
