@@ -1,10 +1,10 @@
 Package: authlas
 Title: Authentication and Access Container for 'Shiny' and 'webR'
-Version: 0.7.0
+Version: 0.7.1
 Authors@R:
-    person("Sergio", "Ciordia", email = "wardiam@gmail.com", role = c("aut", "cre"))
+    person("Sergio", "Ciordia", email = "sciordia@gmail.com", role = c("aut", "cre"))
 Author: Sergio Ciordia [aut, cre]
-Maintainer: Sergio Ciordia <wardiam@gmail.com>
+Maintainer: Sergio Ciordia <sciordia@gmail.com>
 Description: Authentication and access gate for 'Shiny' applications, with two
     deployment variants sharing one package: an external/no-login gate for apps
     running in the browser with 'webR' (identity delegated to a provider such as

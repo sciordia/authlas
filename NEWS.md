@@ -1,3 +1,10 @@
+# authlas 0.7.1
+
+Package metadata only: no code changes, same behaviour as 0.7.0.
+
+* New maintainer address in `DESCRIPTION` (`sciordia@gmail.com`).
+* Hex logo in `man/figures/` (`logo.svg`, `logo.png`), shown in the README.
+
 # authlas 0.7.0
 
 Compatible additions so apps no longer need SQL on authlas' tables nor
